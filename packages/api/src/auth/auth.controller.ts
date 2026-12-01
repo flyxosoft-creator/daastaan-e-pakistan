@@ -5,9 +5,11 @@ import {
   Body,
   Req,
   Res,
+  Headers,
   UseGuards,
   HttpCode,
   HttpStatus,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { AuthGuard } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
@@ -20,8 +22,11 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
   VerifyEmailDto,
+  GoogleSyncDto,
+  AdminLoginDto,
 } from './dto/signup.dto'
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard'
+import { AdminAuthGuard } from '../common/guards/admin-auth.guard'
 import { CurrentUser } from '../common/decorators/current-user.decorator'
 
 @ApiTags('Auth')
@@ -190,5 +195,60 @@ export class AuthController {
   @ApiOperation({ summary: 'Get authenticated user session summary' })
   async me(@CurrentUser() user: any) {
     return user
+  }
+
+  @Post('google/sync')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Sync verified NextAuth Google profile into PostgreSQL' })
+  async googleSync(
+    @Body() dto: GoogleSyncDto,
+    @Headers('x-internal-auth') internalSecret: string,
+    @Req() req: any,
+  ) {
+    const expectedSecret = this.configService.get<string>('INTERNAL_API_SECRET')
+    if (expectedSecret && internalSecret !== expectedSecret) {
+      throw new UnauthorizedException('Invalid internal synchronization signature')
+    }
+    const { user, sessionToken } = await this.authService.googleLogin(dto, req.ip)
+    const accessToken = this.jwtService.sign({
+      sub: user.id,
+      email: user.email,
+      sessionToken,
+    })
+    return { user, accessToken }
+  }
+
+  @Post('admin/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Authenticate staff member against AdminUser table' })
+  async adminLogin(
+    @Body() dto: AdminLoginDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res: any,
+  ) {
+    const admin = await this.authService.adminLogin(dto.email, dto.password, req.ip)
+    const accessToken = this.jwtService.sign({
+      sub: admin.id,
+      email: admin.email,
+      isAdmin: true,
+      role: admin.role,
+    })
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production'
+    res.cookie('dep_admin_session', accessToken, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: '/',
+    })
+    return { admin, accessToken }
+  }
+
+  @Get('admin/me')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get authenticated admin profile' })
+  async adminMe(@CurrentUser() admin: any) {
+    return admin
   }
 }

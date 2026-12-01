@@ -173,7 +173,7 @@ export class AuthService {
       const referralCode = await this.generateUniqueReferralCode(profile.name)
       user = await this.prisma.user.create({
         data: {
-          email: profile.email.toLowerCase(),
+          email: normalizedEmail,
           name: profile.name,
           googleId: profile.googleId,
           avatarUrl: profile.avatarUrl ?? null,
@@ -206,6 +206,69 @@ export class AuthService {
     })
 
     return { user: this.sanitiseUser(user), sessionToken }
+  }
+
+  // ─── Admin Login & Validation ────────────────────────────────────────────────
+
+  async adminLogin(email: string, password: string, ipAddress?: string) {
+    const normalizedEmail = email.toLowerCase().trim()
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { email: normalizedEmail },
+    })
+
+    if (!admin || !admin.isActive) {
+      throw new UnauthorizedException('Invalid admin credentials or inactive account')
+    }
+
+    const passwordValid = await bcrypt.compare(password, admin.passwordHash)
+    if (!passwordValid) {
+      await this.auditService.log({
+        actorType: 'ADMIN',
+        actorId: admin.id,
+        action: 'ADMIN_LOGIN_FAILED',
+        entityType: 'AdminUser',
+        entityId: admin.id,
+        ipAddress,
+      })
+      throw new UnauthorizedException('Invalid admin credentials')
+    }
+
+    await this.prisma.adminUser.update({
+      where: { id: admin.id },
+      data: { lastLoginAt: new Date() },
+    })
+
+    await this.auditService.log({
+      actorType: 'ADMIN',
+      actorId: admin.id,
+      action: 'ADMIN_LOGIN',
+      entityType: 'AdminUser',
+      entityId: admin.id,
+      ipAddress,
+    })
+
+    return {
+      id: admin.id,
+      email: admin.email,
+      name: admin.name,
+      role: admin.role,
+      isAdmin: true,
+    }
+  }
+
+  async validateAdmin(adminId: string) {
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { id: adminId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        isActive: true,
+      },
+    })
+    if (!admin || !admin.isActive) return null
+    return { ...admin, isAdmin: true }
   }
 
   // ─── Logout ──────────────────────────────────────────────────────────────────

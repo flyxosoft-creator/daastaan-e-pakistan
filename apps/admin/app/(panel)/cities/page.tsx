@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
   MapPin,
@@ -13,6 +13,8 @@ import {
   Compass,
   Users,
   Trash2,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -32,79 +34,6 @@ interface CityItem {
   };
 }
 
-const INITIAL_CITIES: CityItem[] = [
-  {
-    id: 'city-lahore',
-    name: 'Lahore',
-    slug: 'lahore',
-    heroImage: '/images/destinations/lahore-hero.jpg',
-    introCopy:
-      'The cultural heart of Pakistan — 2,000 years of Mughal architecture, vibrant Walled City alleys, Sufi shrines, and culinary trails.',
-    seoTitle: 'Lahore Heritage Tours & Local Storytellers | Daastaan-e-Pakistan',
-    seoDescription:
-      'Explore 35+ curated Lahore walking tours, Mughal royal experiences, food trails, and heritage escapes with verified local guides.',
-    isActive: true,
-    sortOrder: 1,
-    _count: { packages: 35, guides: 14 },
-  },
-  {
-    id: 'city-islamabad',
-    name: 'Islamabad',
-    slug: 'islamabad',
-    heroImage: '/images/destinations/islamabad-hero.jpg',
-    introCopy:
-      'Pakistan’s serene green capital nestled against the Margalla Hills — blending architectural landmarks, trails, and Lok Virsa heritage.',
-    seoTitle: 'Islamabad Cultural & Margalla Tours | Daastaan-e-Pakistan',
-    seoDescription:
-      'Discover Islamabad with private cultural historians, sunrise hikes in Margalla Hills, and Faisal Mosque architectural walks.',
-    isActive: true,
-    sortOrder: 2,
-    _count: { packages: 6, guides: 8 },
-  },
-  {
-    id: 'city-hunza',
-    name: 'Hunza Valley',
-    slug: 'hunza',
-    heroImage: '/images/destinations/hunza-hero.jpg',
-    introCopy:
-      'High-altitude Silk Road kingdom surrounded by Rakaposhi and Ultar Sar, ancient Baltit & Altit forts, and apricot orchards.',
-    seoTitle: 'Hunza Valley Luxury Expeditions | Daastaan-e-Pakistan',
-    seoDescription:
-      'Bespoke cultural and mountain journeys across Hunza, Karimabad, and Attabad with certified northern guides.',
-    isActive: false,
-    sortOrder: 3,
-    _count: { packages: 4, guides: 5 },
-  },
-  {
-    id: 'city-skardu',
-    name: 'Skardu',
-    slug: 'skardu',
-    heroImage: '/images/destinations/skardu-hero.jpg',
-    introCopy:
-      'Gateway to the Karakoram giants, Deosai Plains, Shangrila lakes, and centuries-old Balti Tibetan-influenced fortresses.',
-    seoTitle: 'Skardu & Baltistan Private Tours | Daastaan-e-Pakistan',
-    seoDescription:
-      'Explore Skardu lakes, Shigar Fort, and high-altitude valleys with universal safety tracking.',
-    isActive: false,
-    sortOrder: 4,
-    _count: { packages: 3, guides: 4 },
-  },
-  {
-    id: 'city-karachi',
-    name: 'Karachi',
-    slug: 'karachi',
-    heroImage: '/images/destinations/karachi-hero.jpg',
-    introCopy:
-      'Arabian Sea metropolis of sandstone heritage, Frere Hall, bustling coastal spice markets, and vibrant culinary heritage.',
-    seoTitle: 'Karachi Architecture & Coastal Tours | Daastaan-e-Pakistan',
-    seoDescription:
-      'Curated city highlights, Burns Road food walks, and colonial sandstone tours in Karachi.',
-    isActive: false,
-    sortOrder: 5,
-    _count: { packages: 2, guides: 3 },
-  },
-];
-
 const EMPTY_FORM: Omit<CityItem, 'id' | '_count'> = {
   name: '',
   slug: '',
@@ -117,32 +46,39 @@ const EMPTY_FORM: Omit<CityItem, 'id' | '_count'> = {
 };
 
 export default function AdminCitiesPage() {
-  const [cities, setCities] = useState<CityItem[]>(INITIAL_CITIES);
+  const [cities, setCities] = useState<CityItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [apiConnected, setApiConnected] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCity, setEditingCity] = useState<CityItem | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const loadCities = async () => {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-      if (!apiUrl) return;
-      try {
-        const res = await fetch(`${apiUrl}/v1/cities?onlyActive=false`);
-        if (res.ok) {
-          const json = await res.json();
-          const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : null;
-          if (list && list.length > 0) {
-            setCities(list);
-          }
-        }
-      } catch {
-        // Fallback to baseline city list when API is offline
+  const loadCities = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/cities', { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setApiConnected(false);
+        toast.error(json?.error || 'Could not load cities from database.');
+        return;
       }
-    };
-    loadCities();
+      const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+      setCities(list);
+      setApiConnected(true);
+    } catch {
+      setApiConnected(false);
+      toast.error('Cities service unreachable.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadCities();
+  }, [loadCities]);
 
   const filtered = cities.filter((city) => {
     if (!searchTerm) return true;
@@ -180,42 +116,76 @@ export default function AdminCitiesPage() {
 
     setSaving(true);
     const normalizedSlug = form.slug.toLowerCase().trim().replace(/\s+/g, '-');
+    const payload = {
+      ...form,
+      slug: normalizedSlug,
+      heroImage: form.heroImage || '/images/destinations/lahore-hero.jpg',
+    };
 
-    if (editingCity) {
-      setCities((prev) =>
-        prev.map((c) =>
-          c.id === editingCity.id ? { ...c, ...form, slug: normalizedSlug } : c,
-        ),
+    try {
+      const res = await fetch(
+        editingCity ? `/api/cities/${encodeURIComponent(editingCity.id)}` : '/api/cities',
+        {
+          method: editingCity ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
       );
-      toast.success(`Updated ${form.name} destination & SEO settings`);
-    } else {
-      const newCity: CityItem = {
-        id: `city-${Date.now()}`,
-        ...form,
-        slug: normalizedSlug,
-        heroImage: form.heroImage || '/images/destinations/lahore-hero.jpg',
-        _count: { packages: 0, guides: 0 },
-      };
-      setCities((prev) => [...prev, newCity].sort((a, b) => a.sortOrder - b.sortOrder));
-      toast.success(`Added destination: ${form.name}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || json?.message || 'Failed to persist city');
+      }
+
+      toast.success(
+        editingCity
+          ? `Saved ${form.name} in database`
+          : `Created destination ${form.name} in database`,
+      );
+      setModalOpen(false);
+      await loadCities();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not save city to database.');
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
-    setModalOpen(false);
   };
 
-  const handleToggleActive = (city: CityItem) => {
-    setCities((prev) =>
-      prev.map((c) => (c.id === city.id ? { ...c, isActive: !c.isActive } : c)),
-    );
-    toast.success(
-      `${city.name} is now ${!city.isActive ? 'ACTIVE on customer site' : 'HIDDEN (Phase 2 / Draft)'}`,
-    );
+  const handleToggleActive = async (city: CityItem) => {
+    try {
+      const res = await fetch(`/api/cities/${encodeURIComponent(city.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !city.isActive }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || json?.message || 'Failed to update city status');
+      }
+      setCities((prev) =>
+        prev.map((c) => (c.id === city.id ? { ...c, isActive: !c.isActive } : c)),
+      );
+      toast.success(
+        `${city.name} is now ${!city.isActive ? 'ACTIVE on customer site' : 'HIDDEN (Draft)'}`,
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to update city status.');
+    }
   };
 
-  const handleDelete = (city: CityItem) => {
-    setCities((prev) => prev.filter((c) => c.id !== city.id));
-    toast.success(`Removed ${city.name}`);
+  const handleDelete = async (city: CityItem) => {
+    try {
+      const res = await fetch(`/api/cities/${encodeURIComponent(city.id)}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || json?.message || 'Failed to delete city');
+      }
+      setCities((prev) => prev.filter((c) => c.id !== city.id));
+      toast.success(`Removed ${city.name}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to delete city.');
+    }
   };
 
   return (
@@ -231,15 +201,35 @@ export default function AdminCitiesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#123C2D] text-white text-xs font-bold rounded-xl hover:bg-[#1a5540] transition shadow-sm cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[#B99550]" />
-          <span>Add Destination City</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={loadCities}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-50 transition shadow-sm cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#B99550] ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#123C2D] text-white text-xs font-bold rounded-xl hover:bg-[#1a5540] transition shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#B99550]" />
+            <span>Add Destination City</span>
+          </button>
+        </div>
       </div>
+
+      {!apiConnected && !loading && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Backend Cities API (`NEXT_PUBLIC_API_URL`) or PostgreSQL database is not reachable. Start the NestJS API &amp; run Prisma migrations/seed to manage live destination records.
+          </span>
+        </div>
+      )}
 
       {/* Summary Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -307,66 +297,80 @@ export default function AdminCitiesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filtered.map((city) => (
-                <tr key={city.id} className="hover:bg-gray-50/70 transition">
-                  <td className="px-5 py-4">
-                    <div className="font-serif font-bold text-sm text-[#123C2D]">
-                      {city.name}
-                    </div>
-                    <div className="text-[11px] text-gray-500 line-clamp-1 max-w-xs">
-                      {city.introCopy}
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 font-mono text-[11px] text-gray-600">
-                    /explore/{city.slug}
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3 text-[11px] text-gray-700 font-semibold">
-                      <span className="flex items-center gap-1">
-                        <Compass className="w-3.5 h-3.5 text-[#B99550]" />
-                        {city._count?.packages ?? 0} tours
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-[#123C2D]" />
-                        {city._count?.guides ?? 0} guides
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-[11px] text-gray-600 max-w-xs truncate">
-                    {city.seoTitle}
-                  </td>
-                  <td className="px-5 py-4">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(city)}
-                      className="cursor-pointer"
-                      title="Click to toggle visibility"
-                    >
-                      <StatusBadge status={city.isActive ? 'ACTIVE' : 'PENDING'} />
-                    </button>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(city)}
-                        className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer"
-                        title="Edit City"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(city)}
-                        className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition cursor-pointer"
-                        title="Remove City"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-gray-500">
+                    Loading destinations from database...
                   </td>
                 </tr>
-              ))}
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-gray-500">
+                    No destination cities found. Click &quot;Add Destination City&quot; to create one.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((city) => (
+                  <tr key={city.id} className="hover:bg-gray-50/70 transition">
+                    <td className="px-5 py-4">
+                      <div className="font-serif font-bold text-sm text-[#123C2D]">
+                        {city.name}
+                      </div>
+                      <div className="text-[11px] text-gray-500 line-clamp-1 max-w-xs">
+                        {city.introCopy}
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 font-mono text-[11px] text-gray-600">
+                      /explore/{city.slug}
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3 text-[11px] text-gray-700 font-semibold">
+                        <span className="flex items-center gap-1">
+                          <Compass className="w-3.5 h-3.5 text-[#B99550]" />
+                          {city._count?.packages ?? 0} tours
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5 text-[#123C2D]" />
+                          {city._count?.guides ?? 0} guides
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-[11px] text-gray-600 max-w-xs truncate">
+                      {city.seoTitle}
+                    </td>
+                    <td className="px-5 py-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(city)}
+                        className="cursor-pointer"
+                        title="Click to toggle visibility"
+                      >
+                        <StatusBadge status={city.isActive ? 'ACTIVE' : 'PENDING'} />
+                      </button>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(city)}
+                          className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition cursor-pointer"
+                          title="Edit City"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(city)}
+                          className="p-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition cursor-pointer"
+                          title="Remove City"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

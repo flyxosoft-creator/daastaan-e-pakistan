@@ -1,19 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 
-const STAFF_DOMAINS = [
-  '@daastaanpakistan.com',
-  '@daastaan-e-pakistan.com',
-  '@daastaan.pk',
-];
+const API_BASE_URL =
+  process.env.API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:4000/api/v1';
 
-function signAdminSession(email: string): string {
+function signDevToken(email: string): string {
   const secret =
     process.env.AUTH_SECRET ||
     process.env.NEXTAUTH_SECRET ||
     'daastaan_admin_dev_session_secret_2026';
   const payload = Buffer.from(
-    JSON.stringify({ email, role: 'SUPER_ADMIN', iat: Date.now() }),
+    JSON.stringify({ email, role: 'SUPER_ADMIN', isAdmin: true, iat: Date.now() }),
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
@@ -32,49 +31,82 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (apiUrl) {
-      try {
-        const res = await fetch(`${apiUrl}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          return NextResponse.json(
-            { error: errData?.message || 'Invalid admin credentials.' },
-            { status: 401 },
-          );
-        }
-      } catch {
-        // Fall through to staff allowlist check when API server is offline locally
-      }
+    let apiResponse: Response | null = null;
+    try {
+      apiResponse = await fetch(`${API_BASE_URL}/auth/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch {
+      apiResponse = null;
     }
 
-    const isAllowedStaff = STAFF_DOMAINS.some((domain) => email.endsWith(domain));
-    if (!isAllowedStaff) {
+    if (apiResponse) {
+      const payload = await apiResponse.json().catch(() => ({}));
+      if (!apiResponse.ok) {
+        return NextResponse.json(
+          { error: payload?.error?.message || payload?.message || 'Invalid admin credentials.' },
+          { status: apiResponse.status },
+        );
+      }
+
+      const data = payload?.data || payload;
+      const accessToken = data?.accessToken;
+      const admin = data?.admin;
+
+      if (!accessToken || !admin) {
+        return NextResponse.json(
+          { error: 'Authentication server returned an invalid token payload.' },
+          { status: 502 },
+        );
+      }
+
+      const res = NextResponse.json({ success: true, user: admin });
+      res.cookies.set('dep_admin_session', accessToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      return res;
+    }
+
+    // Strict fail-closed behavior in production: never fall back when API is unreachable
+    if (
+      process.env.NODE_ENV === 'production' ||
+      process.env.ENABLE_DEV_ADMIN_BYPASS !== 'true'
+    ) {
       return NextResponse.json(
-        { error: 'Access restricted to authorized Daastaan-e-Pakistan staff accounts.' },
+        {
+          error:
+            'Admin authentication API is unreachable. Ensure the backend API & database are running.',
+        },
+        { status: 503 },
+      );
+    }
+
+    // Explicit opt-in local development offline bypass ONLY
+    if (!email.endsWith('@daastaanpakistan.com') && !email.endsWith('@daastaan-e-pakistan.com')) {
+      return NextResponse.json(
+        { error: 'Access restricted to authorized staff accounts.' },
         { status: 401 },
       );
     }
 
-    const token = signAdminSession(email);
-    const response = NextResponse.json({
+    const res = NextResponse.json({
       success: true,
-      user: { email, role: 'SUPER_ADMIN' },
+      user: { email, role: 'SUPER_ADMIN', devBypass: true },
     });
-
-    response.cookies.set('dep_admin_session', token, {
+    res.cookies.set('dep_admin_session', signDevToken(email), {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: false,
       path: '/',
       maxAge: 60 * 60 * 24 * 7,
     });
-
-    return response;
+    return res;
   } catch {
     return NextResponse.json({ error: 'Invalid login payload.' }, { status: 400 });
   }

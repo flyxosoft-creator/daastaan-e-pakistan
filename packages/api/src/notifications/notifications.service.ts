@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { Resend } from 'resend';
+import twilio from 'twilio';
 
 export interface BookingEmailPayload {
   bookingId: string;
@@ -35,19 +37,54 @@ export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async sendEmail(to: string, subject: string, htmlContent: string) {
-    this.logger.log(`[Email] Dispatching to ${to}: ${subject}`);
-    // Integrated with Resend SDK:
-    // const resend = new Resend(process.env.RESEND_API_KEY);
-    // await resend.emails.send({ from: 'Daastaan-e-Pakistan <bookings@daastaanepakistan.com>', to, subject, html: htmlContent });
-    return { success: true, to, subject };
+    const apiKey = process.env.RESEND_API_KEY;
+    const fromAddress =
+      process.env.EMAIL_FROM || 'Daastaan-e-Pakistan <bookings@daastaanpakistan.com>';
+
+    if (!apiKey) {
+      this.logger.warn(
+        `[Email Staging - NO RESEND_API_KEY] Would send "${subject}" to ${to}`,
+      );
+      return { success: false, queued: false, to, subject, reason: 'RESEND_API_KEY missing' };
+    }
+
+    const resend = new Resend(apiKey);
+    const result = await resend.emails.send({
+      from: fromAddress,
+      to,
+      subject,
+      html: htmlContent,
+    });
+
+    if ((result as any)?.error) {
+      this.logger.error(`[Resend Error] ${(result as any).error?.message}`);
+      throw new Error((result as any).error?.message || 'Failed to dispatch email');
+    }
+
+    this.logger.log(`[Email Sent] "${subject}" → ${to}`);
+    return { success: true, id: (result as any)?.data?.id, to, subject };
   }
 
   async sendSms(to: string, message: string) {
-    this.logger.log(`[SMS] Sending to ${to}: ${message}`);
-    // Integrated with Twilio SDK:
-    // const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-    // await client.messages.create({ body: message, from: process.env.TWILIO_PHONE_NUMBER, to });
-    return { success: true, to, message };
+    const sid = process.env.TWILIO_ACCOUNT_SID;
+    const authToken = process.env.TWILIO_AUTH_TOKEN;
+    const fromPhone = process.env.TWILIO_PHONE_NUMBER;
+
+    if (!sid || !authToken || !fromPhone) {
+      this.logger.warn(
+        `[SMS Staging - NO TWILIO CREDENTIALS] Would send SMS to ${to}`,
+      );
+      return { success: false, to, message, reason: 'Twilio credentials missing' };
+    }
+
+    const client = twilio(sid, authToken);
+    const sent = await client.messages.create({
+      body: message,
+      from: fromPhone,
+      to,
+    });
+    this.logger.log(`[SMS Sent] ${sent.sid} → ${to}`);
+    return { success: true, sid: sent.sid, to };
   }
 
   /**

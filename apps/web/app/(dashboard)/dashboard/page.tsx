@@ -79,29 +79,35 @@ function DashboardContent() {
   const [copiedReferral, setCopiedReferral] = useState(false);
 
   // Profile Form State
-  const [name, setName] = useState(user?.name || 'Dr. Zoya Khan');
-  const [phone, setPhone] = useState(user?.phone || '+44 7700 900142');
-  const [country, setCountry] = useState(user?.country || 'United Kingdom');
-  const [dietary, setDietary] = useState<string[]>(
-    user?.dietaryPreferences || ['Halal Only', 'No Peanuts']
-  );
-  const [mobility, setMobility] = useState(
-    user?.mobilityNotes || 'Comfortable with walking tours up to 5km'
-  );
+  const [name, setName] = useState(user?.name || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [country, setCountry] = useState(user?.country || '');
+  const [dietary, setDietary] = useState<string[]>(user?.dietaryPreferences || ['Halal Only']);
+  const [mobility, setMobility] = useState(user?.mobilityNotes || '');
 
   // Emergency Contact Form State
-  const [emergencyName, setEmergencyName] = useState(
-    user?.emergencyContact?.name || 'Farhan Khan'
-  );
+  const [emergencyName, setEmergencyName] = useState(user?.emergencyContact?.name || '');
   const [emergencyRelation, setEmergencyRelation] = useState(
-    user?.emergencyContact?.relationship || 'Brother'
+    user?.emergencyContact?.relationship || ''
   );
-  const [emergencyPhone, setEmergencyPhone] = useState(
-    user?.emergencyContact?.phone || '+44 7700 900889'
-  );
+  const [emergencyPhone, setEmergencyPhone] = useState(user?.emergencyContact?.phone || '');
   const [emergencyWhatsapp, setEmergencyWhatsapp] = useState(
-    user?.emergencyContact?.whatsapp || '+44 7700 900889'
+    user?.emergencyContact?.whatsapp || ''
   );
+
+  // Sync form inputs when backend/NextAuth user hydrates
+  useEffect(() => {
+    if (!user) return;
+    setName(user.name || '');
+    setPhone(user.phone || '');
+    setCountry(user.country || '');
+    setDietary(user.dietaryPreferences || ['Halal Only']);
+    setMobility(user.mobilityNotes || '');
+    setEmergencyName(user.emergencyContact?.name || '');
+    setEmergencyRelation(user.emergencyContact?.relationship || '');
+    setEmergencyPhone(user.emergencyContact?.phone || '');
+    setEmergencyWhatsapp(user.emergencyContact?.whatsapp || '');
+  }, [user]);
 
   const upcomingReservations = reservations.filter(
     (r) => r.status === 'CONFIRMED' || r.status === 'PENDING'
@@ -140,27 +146,35 @@ END:VCALENDAR`;
     toast.success('Calendar pass added to your downloads');
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile({
-      name,
-      phone,
-      country,
-      dietaryPreferences: dietary,
-      mobilityNotes: mobility,
-    });
-    toast.success('Travel profile & preferences updated');
+    try {
+      await updateProfile({
+        name,
+        phone,
+        country,
+        dietaryPreferences: dietary,
+        mobilityNotes: mobility,
+      });
+      toast.success('Travel profile & preferences updated');
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to save profile changes');
+    }
   };
 
-  const handleSaveEmergency = (e: React.FormEvent) => {
+  const handleSaveEmergency = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateEmergencyContact({
-      name: emergencyName,
-      relationship: emergencyRelation,
-      phone: emergencyPhone,
-      whatsapp: emergencyWhatsapp,
-    });
-    toast.success('Universal Safety emergency contact updated and encrypted');
+    try {
+      await updateEmergencyContact({
+        name: emergencyName,
+        relationship: emergencyRelation,
+        phone: emergencyPhone,
+        whatsapp: emergencyWhatsapp,
+      });
+      toast.success('Universal Safety emergency contact updated and encrypted');
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to save emergency contact');
+    }
   };
 
   const toggleDietary = (item: string) => {

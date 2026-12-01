@@ -174,6 +174,30 @@ function ExploreContent() {
 
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [sortBy, setSortBy] = useState(initialSort);
+  const [catalogPackages, setCatalogPackages] = useState<PackageCardData[]>(SAMPLE_PACKAGES);
+
+  // Hydrate catalog from live NestJS API when configured
+  useEffect(() => {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (!apiUrl) return;
+    fetch(`${apiUrl}/packages?limit=60`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const list = Array.isArray(json?.data?.items)
+          ? json.data.items
+          : Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.items)
+          ? json.items
+          : null;
+        if (list && list.length > 0) {
+          setCatalogPackages(list);
+        }
+      })
+      .catch(() => {
+        // Retain static baseline catalog if API is unreachable during preview
+      });
+  }, []);
 
   // Sync state when URL params change
   useEffect(() => {
@@ -224,7 +248,7 @@ function ExploreContent() {
   };
 
   // Filter packages
-  const filteredPackages = SAMPLE_PACKAGES.filter((pkg) => {
+  const filteredPackages = catalogPackages.filter((pkg) => {
     if (filters.city && pkg.city.slug !== filters.city) return false;
     if (filters.tier && pkg.tier !== filters.tier) return false;
 

@@ -22,6 +22,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       jwtFromRequest: ExtractJwt.fromExtractors([
         ExtractJwt.fromAuthHeaderAsBearerToken(),
         (req: any) => req?.cookies?.['dep_session'] ?? null,
+        (req: any) => req?.cookies?.['dep_admin_session'] ?? null,
       ]),
       ignoreExpiration: false,
       secretOrKey: configService.get<string>(
@@ -34,6 +35,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: JwtPayload) {
     if (!payload?.sub) {
       throw new UnauthorizedException('Invalid authentication token')
+    }
+
+    if (payload.isAdmin) {
+      const admin = await this.authService.validateAdmin(payload.sub)
+      if (!admin) {
+        throw new UnauthorizedException('Admin account is inactive or not found')
+      }
+      return admin
     }
 
     if (payload.sessionToken) {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { signIn as nextAuthSignIn, signOut as nextAuthSignOut, useSession } from 'next-auth/react';
 
 export interface UserProfile {
@@ -100,31 +100,6 @@ const DEFAULT_SAMPLE_RESERVATIONS: Reservation[] = [
     safetyTrackingToken: 'token_lahore_food_71049',
     hasReviewed: false,
   },
-  {
-    id: 'res-past-02',
-    bookingReference: 'DEP-LHR-65120',
-    packageSlug: 'lahore-by-night-roshan-galiyan',
-    packageTitle: 'Lahore by Night – Roshan Galiyan & Rooftop Dining',
-    tier: 'CULTURAL',
-    image: '/images/packages/lahore/lahore-by-night.jpg',
-    city: 'Lahore',
-    startDate: '2026-09-28',
-    endDate: '2026-09-28',
-    partySize: 2,
-    totalPricePkr: 350000,
-    currency: 'GBP',
-    status: 'COMPLETED',
-    guide: {
-      name: 'Fatima Zahra',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
-      phone: '+92 301 5558190',
-      languages: ['English', 'Urdu'],
-      rating: 4.9,
-    },
-    meetingPoint: 'Fort Road Food Street Entrance, Lahore',
-    safetyTrackingToken: 'token_lahore_night_65120',
-    hasReviewed: true,
-  },
 ];
 
 interface AuthContextType {
@@ -136,79 +111,103 @@ interface AuthContextType {
   loginWithGoogle: () => Promise<boolean>;
   signup: (name: string, email: string, pass: string) => Promise<boolean>;
   logout: () => void;
-  updateProfile: (updated: Partial<UserProfile>) => void;
-  updateEmergencyContact: (contact: NonNullable<UserProfile['emergencyContact']>) => void;
+  updateProfile: (updated: Partial<UserProfile>) => Promise<void>;
+  updateEmergencyContact: (contact: NonNullable<UserProfile['emergencyContact']>) => Promise<void>;
   addReservation: (res: Reservation) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY_USER = 'dep_traveller_user';
+const STORAGE_KEY_TOKEN = 'dep_api_token';
 const STORAGE_KEY_RESERVATIONS = 'dep_traveller_reservations';
+
+const ALLOW_OFFLINE_DEMO =
+  process.env.NODE_ENV !== 'production' &&
+  process.env.NEXT_PUBLIC_ALLOW_OFFLINE_DEMO === 'true';
+
+function mapApiUser(apiUser: any): UserProfile {
+  return {
+    id: apiUser.id,
+    name: apiUser.name,
+    email: apiUser.email,
+    avatarUrl: apiUser.avatarUrl || undefined,
+    phone: apiUser.phone || '',
+    country: apiUser.country || 'Pakistan',
+    referralCode: apiUser.referralCode || 'DAASTAAN-MEMBER',
+    walletCreditPkr: apiUser.walletCreditPkr ?? 0,
+    emailVerified: Boolean(apiUser.emailVerified),
+    emergencyContact: apiUser.emergencyContact || {
+      name: '',
+      relationship: '',
+      phone: '',
+      whatsapp: '',
+    },
+    dietaryPreferences: Array.isArray(apiUser.dietaryPreferences)
+      ? apiUser.dietaryPreferences
+      : ['Halal Only'],
+    mobilityNotes: apiUser.mobilityNotes || '',
+  };
+}
+
+function mapApiBooking(b: any): Reservation {
+  return {
+    id: b.id,
+    bookingReference: b.id.slice(0, 12).toUpperCase(),
+    packageSlug: b.package?.slug || 'lahore-walled-city-heritage-walk',
+    packageTitle: b.package?.title || 'Curated Experience',
+    tier: b.package?.tier || 'CULTURAL',
+    image: b.package?.images?.[0] || '/images/packages/lahore/shaam-e-mughal.jpg',
+    city: b.package?.city?.name || 'Lahore',
+    startDate: b.startDate ? String(b.startDate).split('T')[0] : '',
+    endDate: b.endDate ? String(b.endDate).split('T')[0] : '',
+    partySize: b.partySize || 1,
+    totalPricePkr: b.totalPkr || 0,
+    currency: b.currency === 'GBP' ? 'GBP' : 'USD',
+    status:
+      b.status === 'COMPLETED'
+        ? 'COMPLETED'
+        : b.status === 'CANCELLED'
+        ? 'CANCELLED'
+        : b.status === 'PENDING_PAYMENT'
+        ? 'PENDING'
+        : 'CONFIRMED',
+    guide: {
+      name: b.guide?.name || 'Verified Daastaan Guide',
+      avatarUrl:
+        b.guide?.avatarUrl ||
+        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=300&auto=format&fit=crop',
+      phone: b.guide?.whatsappNumber || '+92 332 4541952',
+      languages: b.guide?.languages || ['English', 'Urdu'],
+      rating: b.guide?.rating || 4.9,
+    },
+    meetingPoint: b.pickupLocation || 'Designated Assembly Point',
+    safetyTrackingToken: b.safetyToken || undefined,
+    hasReviewed: Boolean(b.review),
+  };
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [reservations, setReservations] = useState<Reservation[]>(DEFAULT_SAMPLE_RESERVATIONS);
+  const [apiToken, setApiToken] = useState<string | null>(null);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const { data: session } = useSession();
 
-  // Hydrate from localStorage
-  useEffect(() => {
+  const persistToken = useCallback((token: string | null) => {
+    setApiToken(token);
     try {
-      const storedUser = localStorage.getItem(STORAGE_KEY_USER);
-      if (storedUser) {
-        setUser(JSON.parse(storedUser));
-      }
-      const storedRes = localStorage.getItem(STORAGE_KEY_RESERVATIONS);
-      if (storedRes) {
-        setReservations(JSON.parse(storedRes));
+      if (token) {
+        localStorage.setItem(STORAGE_KEY_TOKEN, token);
+      } else {
+        localStorage.removeItem(STORAGE_KEY_TOKEN);
       }
     } catch {
-      // localStorage may fail in restricted/private windows
-    } finally {
-      setIsLoading(false);
+      // ignore
     }
   }, []);
 
-  // Sync NextAuth Google session into user profile state
-  useEffect(() => {
-    if (session?.user) {
-      setUser((prevUser) => {
-        const googleUser: UserProfile = {
-          id: (session.user as any).id || session.user.email || 'usr_google_user',
-          name: session.user.name || prevUser?.name || 'Valued Traveller',
-          email: session.user.email || prevUser?.email || '',
-          avatarUrl: session.user.image || prevUser?.avatarUrl || undefined,
-          phone: prevUser?.phone || '',
-          country: prevUser?.country || 'International Guest',
-          referralCode:
-            prevUser?.referralCode ||
-            `DEP-${(session.user.name || 'GUEST')
-              .slice(0, 4)
-              .toUpperCase()
-              .replace(/[^A-Z]/g, 'X')}-${Math.floor(1000 + Math.random() * 9000)}`,
-          walletCreditPkr: 5000,
-          emailVerified: true,
-          emergencyContact: prevUser?.emergencyContact || {
-            name: '',
-            relationship: '',
-            phone: '',
-            whatsapp: '',
-          },
-          dietaryPreferences: prevUser?.dietaryPreferences || ['Halal Only'],
-          mobilityNotes: prevUser?.mobilityNotes || '',
-        };
-        try {
-          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(googleUser));
-        } catch {
-          // ignore
-        }
-        return googleUser;
-      });
-    }
-  }, [session]);
-
-  const persistUser = (newUser: UserProfile | null) => {
+  const persistUser = useCallback((newUser: UserProfile | null) => {
     setUser(newUser);
     try {
       if (newUser) {
@@ -219,54 +218,147 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  const persistReservations = (newRes: Reservation[]) => {
+  const persistReservations = useCallback((newRes: Reservation[]) => {
     setReservations(newRes);
     try {
       localStorage.setItem(STORAGE_KEY_RESERVATIONS, JSON.stringify(newRes));
     } catch {
       // ignore
     }
-  };
+  }, []);
+
+  const hydrateFromBackend = useCallback(
+    async (token: string | null) => {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      if (!apiUrl || !token) return false;
+
+      try {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+        };
+
+        const [meRes, bookingsRes] = await Promise.all([
+          fetch(`${apiUrl}/users/me`, { headers, credentials: 'include' }),
+          fetch(`${apiUrl}/bookings/my`, { headers, credentials: 'include' }),
+        ]);
+
+        if (meRes.ok) {
+          const meJson = await meRes.json();
+          const apiUser = meJson?.data || meJson;
+          if (apiUser?.id) {
+            persistUser(mapApiUser(apiUser));
+          }
+        } else if (meRes.status === 401) {
+          persistToken(null);
+          persistUser(null);
+          return false;
+        }
+
+        if (bookingsRes.ok) {
+          const bJson = await bookingsRes.json();
+          const list = Array.isArray(bJson?.data)
+            ? bJson.data
+            : Array.isArray(bJson)
+            ? bJson
+            : [];
+          persistReservations(list.map(mapApiBooking));
+        }
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [persistUser, persistToken, persistReservations],
+  );
+
+  // Initial hydration
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const storedToken = localStorage.getItem(STORAGE_KEY_TOKEN);
+        if (storedToken) {
+          setApiToken(storedToken);
+          await hydrateFromBackend(storedToken);
+        }
+
+        const storedUser = localStorage.getItem(STORAGE_KEY_USER);
+        if (storedUser) {
+          setUser((prev) => prev || JSON.parse(storedUser));
+        }
+
+        const storedRes = localStorage.getItem(STORAGE_KEY_RESERVATIONS);
+        if (storedRes) {
+          setReservations((prev) => (prev.length > 0 ? prev : JSON.parse(storedRes)));
+        } else if (!process.env.NEXT_PUBLIC_API_URL) {
+          setReservations(DEFAULT_SAMPLE_RESERVATIONS);
+        }
+      } catch {
+        // ignore storage errors
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    init();
+  }, [hydrateFromBackend]);
+
+  // Sync NextAuth Google session & backend token
+  useEffect(() => {
+    if (!session?.user) return;
+
+    const syncedToken = (session as any).apiAccessToken as string | undefined;
+    if (syncedToken) {
+      persistToken(syncedToken);
+      hydrateFromBackend(syncedToken);
+      return;
+    }
+
+    setUser((prevUser) => {
+      const googleUser: UserProfile = {
+        id: (session.user as any).id || session.user.email || 'usr_google_user',
+        name: session.user.name || prevUser?.name || 'Valued Traveller',
+        email: session.user.email || prevUser?.email || '',
+        avatarUrl: session.user.image || prevUser?.avatarUrl || undefined,
+        phone: prevUser?.phone || '',
+        country: prevUser?.country || 'International Guest',
+        referralCode:
+          (session.user as any).referralCode ||
+          prevUser?.referralCode ||
+          'DAASTAAN-GOOGLE',
+        walletCreditPkr: prevUser?.walletCreditPkr ?? 0,
+        emailVerified: true,
+        emergencyContact: prevUser?.emergencyContact || {
+          name: '',
+          relationship: '',
+          phone: '',
+          whatsapp: '',
+        },
+        dietaryPreferences: prevUser?.dietaryPreferences || ['Halal Only'],
+        mobilityNotes: prevUser?.mobilityNotes || '',
+      };
+      persistUser(googleUser);
+      return googleUser;
+    });
+  }, [session, persistToken, persistUser, hydrateFromBackend]);
 
   const loginWithGoogle = async (): Promise<boolean> => {
     setIsLoading(true);
     try {
-      // Initiate real Google OAuth flow via NextAuth
       await nextAuthSignIn('google', { callbackUrl: '/dashboard' });
       return true;
-    } catch (err) {
-      console.warn('NextAuth Google Sign-in fallback:', err);
-      const demoGoogleUser: UserProfile = {
-        id: 'usr_google_traveller_01',
-        name: 'Dr. Zoya Khan',
-        email: 'zoya.khan.travel@gmail.com',
-        avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop',
-        phone: '+44 7700 900142',
-        country: 'United Kingdom',
-        referralCode: 'ZOYA-PK26',
-        walletCreditPkr: 5000,
-        emailVerified: true,
-        emergencyContact: {
-          name: 'Farhan Khan',
-          relationship: 'Brother',
-          phone: '+44 7700 900889',
-          whatsapp: '+44 7700 900889',
-        },
-        dietaryPreferences: ['Halal Only', 'No Peanuts'],
-        mobilityNotes: 'Comfortable with walking tours up to 5km',
-      };
-
-      persistUser(demoGoogleUser);
+    } catch {
       setIsLoading(false);
-      return true;
+      throw new Error('Unable to initiate Google sign-in. Please verify OAuth configuration.');
     }
   };
 
   const login = async (email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+
     if (apiUrl) {
       let res: Response | null = null;
       try {
@@ -277,7 +369,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ email, password }),
         });
       } catch {
-        // Network error only: backend server unreachable
         res = null;
       }
 
@@ -285,54 +376,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
           setIsLoading(false);
-          throw new Error(errBody?.message || 'Invalid email or password.');
+          throw new Error(
+            errBody?.error?.message || errBody?.message || 'Invalid email or password.',
+          );
         }
 
         const json = await res.json();
-        const apiUser = json?.data?.user || json?.user;
-        if (apiUser) {
-          persistUser({
-            id: apiUser.id,
-            name: apiUser.name,
-            email: apiUser.email,
-            avatarUrl: apiUser.avatarUrl || undefined,
-            phone: apiUser.phone || '',
-            country: apiUser.country || 'Pakistan',
-            referralCode: apiUser.referralCode || 'DAASTAAN-MEMBER',
-            walletCreditPkr: apiUser.walletCreditPkr ?? 0,
-            emailVerified: Boolean(apiUser.emailVerified),
-            dietaryPreferences: apiUser.dietaryPreferences || ['Halal Only'],
-            mobilityNotes: apiUser.mobilityNotes || '',
-          });
+        const payload = json?.data || json;
+        if (payload?.accessToken) {
+          persistToken(payload.accessToken);
+        }
+        if (payload?.user) {
+          persistUser(mapApiUser(payload.user));
+          await hydrateFromBackend(payload.accessToken || apiToken);
           setIsLoading(false);
           return true;
         }
       }
     }
 
-    await new Promise((r) => setTimeout(r, 400));
+    if (!ALLOW_OFFLINE_DEMO) {
+      setIsLoading(false);
+      throw new Error(
+        'Authentication server is unreachable. Please try again later or sign in with Google.',
+      );
+    }
 
-    const standardUser: UserProfile = {
-      id: 'usr_traveller_std',
+    await new Promise((r) => setTimeout(r, 300));
+    const demoUser: UserProfile = {
+      id: 'usr_dev_demo',
       name: email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
       email: email.toLowerCase().trim(),
-      avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=200&auto=format&fit=crop',
       phone: '+92 300 1234567',
       country: 'Pakistan',
-      referralCode: 'DAASTAAN-GUEST',
-      walletCreditPkr: 2500,
+      referralCode: 'DEV-PREVIEW',
+      walletCreditPkr: 0,
       emailVerified: true,
-      emergencyContact: {
-        name: 'Family Emergency Contact',
-        relationship: 'Family Member',
-        phone: '+92 300 7654321',
-        whatsapp: '+92 300 7654321',
-      },
-      dietaryPreferences: ['Halal'],
-      mobilityNotes: 'None',
+      emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
+      dietaryPreferences: ['Halal Only'],
+      mobilityNotes: '',
     };
-
-    persistUser(standardUser);
+    persistUser(demoUser);
     setIsLoading(false);
     return true;
   };
@@ -340,6 +424,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signup = async (name: string, email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+
     if (apiUrl) {
       let res: Response | null = null;
       try {
@@ -350,7 +435,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ name, email, password }),
         });
       } catch {
-        // Network error only: backend server unreachable
         res = null;
       }
 
@@ -358,67 +442,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
           setIsLoading(false);
-          throw new Error(errBody?.message || 'Unable to register account.');
+          throw new Error(
+            errBody?.error?.message || errBody?.message || 'Unable to register account.',
+          );
         }
 
         const json = await res.json();
-        const apiUser = json?.data?.user || json?.user;
-        if (apiUser) {
-          persistUser({
-            id: apiUser.id,
-            name: apiUser.name,
-            email: apiUser.email,
-            avatarUrl: apiUser.avatarUrl || undefined,
-            phone: apiUser.phone || '',
-            country: apiUser.country || 'International Guest',
-            referralCode: apiUser.referralCode || 'DAASTAAN-NEW',
-            walletCreditPkr: apiUser.walletCreditPkr ?? 0,
-            emailVerified: Boolean(apiUser.emailVerified),
-            emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
-            dietaryPreferences: ['Halal'],
-            mobilityNotes: '',
-          });
+        const payload = json?.data || json;
+        if (payload?.accessToken) {
+          persistToken(payload.accessToken);
+        }
+        if (payload?.user) {
+          persistUser(mapApiUser(payload.user));
+          setReservations([]);
           setIsLoading(false);
           return true;
         }
       }
     }
 
-    await new Promise((r) => setTimeout(r, 400));
+    if (!ALLOW_OFFLINE_DEMO) {
+      setIsLoading(false);
+      throw new Error(
+        'Registration service is currently unavailable. Please try again or continue with Google.',
+      );
+    }
 
-    const ref = `${name.slice(0, 4).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    const newUser: UserProfile = {
-      id: `usr_${Date.now()}`,
+    await new Promise((r) => setTimeout(r, 300));
+    const demoUser: UserProfile = {
+      id: `usr_dev_${Date.now()}`,
       name: name.trim(),
       email: email.toLowerCase().trim(),
-      avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name)}&backgroundColor=123c2d&textColor=b99550`,
       phone: '',
-      country: 'International Guest',
-      referralCode: ref,
-      walletCreditPkr: 1500, // Launch welcome bonus credit
-      emailVerified: true,
-      emergencyContact: {
-        name: '',
-        relationship: '',
-        phone: '',
-        whatsapp: '',
-      },
-      dietaryPreferences: ['Halal'],
+      country: 'Pakistan',
+      referralCode: `${name.slice(0, 4).toUpperCase()}-DEV`,
+      walletCreditPkr: 0,
+      emailVerified: false,
+      emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
+      dietaryPreferences: ['Halal Only'],
       mobilityNotes: '',
     };
-
-    persistUser(newUser);
+    persistUser(demoUser);
+    setReservations([]);
     setIsLoading(false);
     return true;
   };
 
   const logout = () => {
-    persistUser(null);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
     if (apiUrl) {
-      fetch(`${apiUrl}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
+      fetch(`${apiUrl}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: apiToken ? { Authorization: `Bearer ${apiToken}` } : undefined,
+      }).catch(() => {});
     }
+    persistToken(null);
+    persistUser(null);
+    persistReservations([]);
     try {
       nextAuthSignOut({ redirect: false });
     } catch {
@@ -426,34 +507,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const updateProfile = (updated: Partial<UserProfile>) => {
+  const updateProfile = async (updated: Partial<UserProfile>) => {
     if (!user) return;
-    const modified = { ...user, ...updated };
-    persistUser(modified);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (apiUrl) {
-      fetch(`${apiUrl}/users/me`, {
+    if (apiUrl && apiToken) {
+      const res = await fetch(`${apiUrl}/users/me`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
         credentials: 'include',
         body: JSON.stringify(updated),
-      }).catch(() => {});
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || err?.message || 'Failed to save profile');
+      }
+      const json = await res.json();
+      const apiUser = json?.data || json;
+      if (apiUser?.id) {
+        persistUser(mapApiUser(apiUser));
+        return;
+      }
     }
+    persistUser({ ...user, ...updated });
   };
 
-  const updateEmergencyContact = (contact: NonNullable<UserProfile['emergencyContact']>) => {
+  const updateEmergencyContact = async (
+    contact: NonNullable<UserProfile['emergencyContact']>,
+  ) => {
     if (!user) return;
-    const modified = { ...user, emergencyContact: contact };
-    persistUser(modified);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-    if (apiUrl) {
-      fetch(`${apiUrl}/users/me/emergency-contact`, {
+    if (apiUrl && apiToken) {
+      const res = await fetch(`${apiUrl}/users/me/emergency-contact`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
         credentials: 'include',
         body: JSON.stringify(contact),
-      }).catch(() => {});
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(
+          err?.error?.message || err?.message || 'Failed to encrypt & save emergency contact',
+        );
+      }
     }
+    persistUser({ ...user, emergencyContact: contact });
   };
 
   const addReservation = (res: Reservation) => {
@@ -485,7 +588,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error('useAuth must be used inside an AuthProvider');
   }
   return ctx;
 }

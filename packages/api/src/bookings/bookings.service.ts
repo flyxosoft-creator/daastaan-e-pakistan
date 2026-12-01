@@ -47,5 +47,35 @@ export class BookingsService {
     if (!booking) throw new NotFoundException('Booking not found');
     return booking;
   }
+
+  async findByCustomer(customerId: string) {
+    return this.prisma.booking.findMany({
+      where: { customerId },
+      orderBy: { startDate: 'desc' },
+      include: {
+        guide: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+            whatsappNumber: true,
+            languages: true,
+            rating: true,
+          },
+        },
+        package: {
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            tier: true,
+            images: true,
+            city: { select: { name: true, slug: true } },
+          },
+        },
+        review: { select: { id: true } },
+      },
+    });
+  }
 }
 

@@ -77,3 +77,35 @@ export class VerifyEmailDto {
   @MinLength(10)
   token: string
 }
+
+export class GoogleSyncDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  googleId: string
+
+  @ApiProperty({ example: 'zoya@gmail.com' })
+  @IsEmail()
+  email: string
+
+  @ApiProperty({ example: 'Dr. Zoya Khan' })
+  @IsString()
+  @MinLength(1)
+  name: string
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  avatarUrl?: string
+}
+
+export class AdminLoginDto {
+  @ApiProperty({ example: 'admin@daastaan-e-pakistan.com' })
+  @IsEmail()
+  email: string
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(6)
+  password: string
+}
