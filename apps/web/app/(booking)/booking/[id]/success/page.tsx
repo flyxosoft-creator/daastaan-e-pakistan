@@ -186,7 +186,7 @@ END:VCALENDAR`;
                 Install Daastaan to Your Phone Home-Screen
               </h4>
               <p className="text-xs text-gray-500">
-                Tap your mobile browser menu and select "Add to Home Screen" to access offline tour itineraries & SOS button on trip day.
+                Tap your mobile browser menu and select &quot;Add to Home Screen&quot; to access offline tour itineraries &amp; SOS button on trip day.
               </p>
             </div>
           </div>

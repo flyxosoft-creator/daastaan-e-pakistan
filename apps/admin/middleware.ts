@@ -1,51 +1,44 @@
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/api/auth',
+  '/api/health',
+  '/_next',
+  '/images',
+  '/favicon',
+];
 
 /**
- * Protect all /panel/* routes.
- * Reads the session token set by next-auth v5 (auth.js).
- * If no valid session cookie found, redirect to /login.
+ * Protect all admin console routes (e.g. /dashboard, /bookings, /cities, /guides, /packages, /reviews, /safety).
+ * Note: Next.js route group "(panel)" does not appear in the runtime URL path.
  */
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl
+  const { pathname } = request.nextUrl;
 
-  // Allow the login page and its API routes to pass through
-  if (
-    pathname.startsWith('/login') ||
-    pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/_next') ||
-    pathname.startsWith('/favicon')
-  ) {
-    return NextResponse.next()
+  if (PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    return NextResponse.next();
   }
 
-  // For /panel/* routes check for a session cookie
-  if (pathname.startsWith('/panel')) {
-    // next-auth v5 session token cookie names
-    const sessionToken =
-      request.cookies.get('authjs.session-token') ||
-      request.cookies.get('__Secure-authjs.session-token') ||
-      request.cookies.get('next-auth.session-token') ||
-      request.cookies.get('__Secure-next-auth.session-token')
+  const sessionToken =
+    request.cookies.get('dep_admin_session')?.value ||
+    request.cookies.get('authjs.session-token')?.value ||
+    request.cookies.get('__Secure-authjs.session-token')?.value ||
+    request.cookies.get('next-auth.session-token')?.value ||
+    request.cookies.get('__Secure-next-auth.session-token')?.value;
 
-    if (!sessionToken) {
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('callbackUrl', pathname)
-      return NextResponse.redirect(loginUrl)
+  if (!sessionToken || sessionToken.trim().length < 8) {
+    const loginUrl = new URL('/login', request.url);
+    if (pathname !== '/') {
+      loginUrl.searchParams.set('callbackUrl', pathname);
     }
+    return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next()
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths EXCEPT:
-     * - _next/static (static files)
-     * - _next/image (image optimization)
-     * - favicon.ico
-     */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
-  ],
-}
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+};

@@ -342,7 +342,7 @@ function ExploreContent() {
                     No tours match your current filter
                   </h3>
                   <p className="text-xs text-gray-500 max-w-md mx-auto leading-relaxed">
-                    We couldn't find matches for <strong className="text-gray-800">{searchQuery || filters.city || filters.tier}</strong>. Try clearing filters or explore one of our top destinations:
+                    We couldn&apos;t find matches for <strong className="text-gray-800">{searchQuery || filters.city || filters.tier}</strong>. Try clearing filters or explore one of our top destinations:
                   </p>
                 </div>
 

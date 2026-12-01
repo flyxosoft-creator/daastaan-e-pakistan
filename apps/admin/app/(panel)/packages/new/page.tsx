@@ -449,7 +449,7 @@ export default function NewPackagePage() {
           {/* Inclusions */}
           <div className="space-y-3">
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 block">
-              What's Included
+              What&apos;s Included
             </span>
             <div className="space-y-1.5">
               {includedList.map((item, i) => (
@@ -487,7 +487,7 @@ export default function NewPackagePage() {
           {/* Exclusions */}
           <div className="space-y-3">
             <span className="text-xs font-bold uppercase tracking-wider text-rose-800 block">
-              What's Excluded
+              What&apos;s Excluded
             </span>
             <div className="space-y-1.5">
               {excludedList.map((item, i) => (

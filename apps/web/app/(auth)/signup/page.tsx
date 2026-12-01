@@ -65,7 +65,7 @@ function SignupContent() {
       await signup(name, email, password);
       router.push(callbackUrl);
     } catch (err: any) {
-      setError('Unable to register. Please try again.');
+      setError(err?.message || 'Unable to register. Please try again.');
     } finally {
       setLoading(false);
     }

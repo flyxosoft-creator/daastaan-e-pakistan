@@ -266,39 +266,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
-    try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-      if (apiUrl) {
-        const res = await fetch(`${apiUrl}/auth/login`, {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (apiUrl) {
+      let res: Response | null = null;
+      try {
+        res = await fetch(`${apiUrl}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ email, password }),
         });
-        if (res.ok) {
-          const json = await res.json();
-          const apiUser = json?.data?.user || json?.user;
-          if (apiUser) {
-            persistUser({
-              id: apiUser.id,
-              name: apiUser.name,
-              email: apiUser.email,
-              avatarUrl: apiUser.avatarUrl || undefined,
-              phone: apiUser.phone || '',
-              country: apiUser.country || 'Pakistan',
-              referralCode: apiUser.referralCode || 'DAASTAAN-MEMBER',
-              walletCreditPkr: apiUser.walletCreditPkr ?? 0,
-              emailVerified: Boolean(apiUser.emailVerified),
-              dietaryPreferences: apiUser.dietaryPreferences || ['Halal Only'],
-              mobilityNotes: apiUser.mobilityNotes || '',
-            });
-            setIsLoading(false);
-            return true;
-          }
+      } catch {
+        // Network error only: backend server unreachable
+        res = null;
+      }
+
+      if (res) {
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          setIsLoading(false);
+          throw new Error(errBody?.message || 'Invalid email or password.');
+        }
+
+        const json = await res.json();
+        const apiUser = json?.data?.user || json?.user;
+        if (apiUser) {
+          persistUser({
+            id: apiUser.id,
+            name: apiUser.name,
+            email: apiUser.email,
+            avatarUrl: apiUser.avatarUrl || undefined,
+            phone: apiUser.phone || '',
+            country: apiUser.country || 'Pakistan',
+            referralCode: apiUser.referralCode || 'DAASTAAN-MEMBER',
+            walletCreditPkr: apiUser.walletCreditPkr ?? 0,
+            emailVerified: Boolean(apiUser.emailVerified),
+            dietaryPreferences: apiUser.dietaryPreferences || ['Halal Only'],
+            mobilityNotes: apiUser.mobilityNotes || '',
+          });
+          setIsLoading(false);
+          return true;
         }
       }
-    } catch {
-      // Fallback to local session when backend API is offline
     }
 
     await new Promise((r) => setTimeout(r, 400));
@@ -330,40 +339,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signup = async (name: string, email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
-    try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-      if (apiUrl) {
-        const res = await fetch(`${apiUrl}/auth/signup`, {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (apiUrl) {
+      let res: Response | null = null;
+      try {
+        res = await fetch(`${apiUrl}/auth/signup`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ name, email, password }),
         });
-        if (res.ok) {
-          const json = await res.json();
-          const apiUser = json?.data?.user || json?.user;
-          if (apiUser) {
-            persistUser({
-              id: apiUser.id,
-              name: apiUser.name,
-              email: apiUser.email,
-              avatarUrl: apiUser.avatarUrl || undefined,
-              phone: apiUser.phone || '',
-              country: apiUser.country || 'International Guest',
-              referralCode: apiUser.referralCode || 'DAASTAAN-NEW',
-              walletCreditPkr: apiUser.walletCreditPkr ?? 0,
-              emailVerified: Boolean(apiUser.emailVerified),
-              emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
-              dietaryPreferences: ['Halal'],
-              mobilityNotes: '',
-            });
-            setIsLoading(false);
-            return true;
-          }
+      } catch {
+        // Network error only: backend server unreachable
+        res = null;
+      }
+
+      if (res) {
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          setIsLoading(false);
+          throw new Error(errBody?.message || 'Unable to register account.');
+        }
+
+        const json = await res.json();
+        const apiUser = json?.data?.user || json?.user;
+        if (apiUser) {
+          persistUser({
+            id: apiUser.id,
+            name: apiUser.name,
+            email: apiUser.email,
+            avatarUrl: apiUser.avatarUrl || undefined,
+            phone: apiUser.phone || '',
+            country: apiUser.country || 'International Guest',
+            referralCode: apiUser.referralCode || 'DAASTAAN-NEW',
+            walletCreditPkr: apiUser.walletCreditPkr ?? 0,
+            emailVerified: Boolean(apiUser.emailVerified),
+            emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
+            dietaryPreferences: ['Halal'],
+            mobilityNotes: '',
+          });
+          setIsLoading(false);
+          return true;
         }
       }
-    } catch {
-      // Fallback to local session when backend API is offline
     }
 
     await new Promise((r) => setTimeout(r, 400));

@@ -203,7 +203,7 @@ function HeroSection() {
           className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white text-xs font-semibold tracking-wide shadow-sm transition-all"
         >
           <Sparkles className="w-3.5 h-3.5 text-[#E5B558]" />
-          <span>Pakistan's Premier Certified Tourism Marketplace</span>
+          <span>Pakistan&apos;s Premier Certified Tourism Marketplace</span>
           <ArrowRight className="w-3.5 h-3.5 text-white/80" />
         </motion.div>
 
@@ -730,7 +730,7 @@ function CalloutRibbonBanner() {
           <p className="font-serif italic text-base sm:text-xl lg:text-2xl text-white font-normal drop-shadow-sm">
             Every journey tells a story...{' '}
             <span className="text-[#E5B558] font-semibold underline decoration-[#E5B558]/60 underline-offset-4">
-              Let's explore Pakistan together!
+              Let&apos;s explore Pakistan together!
             </span>
           </p>
           <p className="text-xs sm:text-sm text-white/80 font-sans">

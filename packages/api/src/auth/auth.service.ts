@@ -154,11 +154,17 @@ export class AuthService {
     },
     ipAddress?: string,
   ) {
+    if (!profile?.email) {
+      throw new BadRequestException('Google profile did not include an email address')
+    }
+
+    const normalizedEmail = profile.email.toLowerCase().trim()
+
     let user = await this.prisma.user.findFirst({
       where: {
         OR: [
           { googleId: profile.googleId },
-          { email: profile.email.toLowerCase() },
+          { email: normalizedEmail },
         ],
       },
     })
@@ -333,7 +339,7 @@ export class AuthService {
 
   async incrementLoginAttempt(email: string): Promise<void> {
     const user = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email: email.toLowerCase().trim() },
     })
     if (!user) return
 

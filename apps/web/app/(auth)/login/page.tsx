@@ -49,8 +49,8 @@ function LoginContent() {
     try {
       await login(email, password);
       router.push(callbackUrl);
-    } catch {
-      setError('Invalid email or password. Please try again.');
+    } catch (err: any) {
+      setError(err?.message || 'Invalid email or password. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -213,7 +213,7 @@ function LoginContent() {
           </form>
 
           <div className="text-center pt-2 border-t border-gray-100">
-            <span className="text-xs text-gray-600">Don't have an account yet? </span>
+            <span className="text-xs text-gray-600">Don&apos;t have an account yet? </span>
             <Link
               href={`/signup${callbackUrl !== '/explore' ? `?callbackUrl=${encodeURIComponent(callbackUrl)}` : ''}`}
               className="text-xs font-bold text-[#123C2D] hover:text-[#B99550]"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Header } from '@/components/layout/header';
@@ -44,14 +44,26 @@ import { toast } from 'sonner';
 
 type DashboardSection = 'itineraries' | 'archive' | 'safety' | 'profile' | 'concierge';
 
+function resolveTabSection(rawTab: string | null | undefined): DashboardSection {
+  if (!rawTab) return 'itineraries';
+  if (rawTab === 'upcoming') return 'itineraries';
+  if (rawTab === 'past') return 'archive';
+  if (['itineraries', 'archive', 'safety', 'profile', 'concierge'].includes(rawTab)) {
+    return rawTab as DashboardSection;
+  }
+  return 'itineraries';
+}
+
 function DashboardContent() {
   const searchParams = useSearchParams();
-  const initialSection = (searchParams?.get('tab') as DashboardSection) || 'itineraries';
-  const [activeSection, setActiveSection] = useState<DashboardSection>(
-    ['itineraries', 'archive', 'safety', 'profile', 'concierge'].includes(initialSection)
-      ? initialSection
-      : 'itineraries'
+  const tabParam = searchParams?.get('tab');
+  const [activeSection, setActiveSection] = useState<DashboardSection>(() =>
+    resolveTabSection(tabParam)
   );
+
+  useEffect(() => {
+    setActiveSection(resolveTabSection(tabParam));
+  }, [tabParam]);
 
   const {
     user,

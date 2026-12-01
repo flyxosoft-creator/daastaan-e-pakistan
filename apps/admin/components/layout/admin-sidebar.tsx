@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   CalendarCheck,
@@ -56,6 +56,17 @@ const NAV_ITEMS = [
 
 export function AdminSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    } finally {
+      router.push('/login');
+    }
+  };
 
   return (
     <aside className="w-64 bg-[#123C2D] text-[#F7F3E9] flex flex-col h-screen border-r border-[#B99550]/20 shrink-0">
@@ -127,13 +138,15 @@ export function AdminSidebar() {
           </div>
         </div>
 
-        <Link
-          href="/login"
-          className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition"
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
           title="Sign Out"
+          aria-label="Sign Out"
         >
           <LogOut className="w-4 h-4" />
-        </Link>
+        </button>
       </div>
     </aside>
   );

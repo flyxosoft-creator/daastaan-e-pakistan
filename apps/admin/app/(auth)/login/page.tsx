@@ -17,14 +17,27 @@ export default function AdminLoginPage() {
     setError('');
 
     try {
-      // Simulate/Authenticate admin session
-      setTimeout(() => {
-        setLoading(false);
-        router.push('/dashboard');
-      }, 700);
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Invalid admin credentials.');
+      }
+
+      const callbackUrl =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('callbackUrl') || '/dashboard'
+          : '/dashboard';
+      router.push(callbackUrl);
     } catch (err: any) {
+      setError(
+        err?.message || 'Invalid admin credentials. Unauthorized attempts are logged.',
+      );
+    } finally {
       setLoading(false);
-      setError('Invalid admin credentials. Unauthorized attempts are logged.');
     }
   };
 

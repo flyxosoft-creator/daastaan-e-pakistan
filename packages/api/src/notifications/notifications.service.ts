@@ -100,7 +100,7 @@ export class NotificationsService {
           </div>
           <div class="footer">
             <p>Daastaan-e-Pakistan • Department of Tourist Services Lic. #DTS-PAK-2026</p>
-            <p>Questions? Contact us at info@daastaanepakista.com</p>
+            <p>Questions? Contact us at info@daastaanpakistan.com</p>
           </div>
         </div>
       </body>

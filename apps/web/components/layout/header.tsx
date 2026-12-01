@@ -70,11 +70,11 @@ export function Header() {
           {/* Left: Contact Info */}
           <div className="flex items-center space-x-3 sm:space-x-5">
             <a
-              href="mailto:info@daastaanepakista.com"
+              href="mailto:info@daastaanpakistan.com"
               className="flex items-center gap-1.5 hover:text-[#123C2D] transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#B99550]" />
-              <span className="hidden sm:inline">info@daastaanepakista.com</span>
+              <span className="hidden sm:inline">info@daastaanpakistan.com</span>
               <span className="sm:hidden">Email</span>
             </a>
             <span className="text-gray-300">|</span>
@@ -223,7 +223,7 @@ export function Header() {
                         <span>Traveller Dashboard</span>
                       </Link>
                       <Link
-                        href="/dashboard?tab=upcoming"
+                        href="/dashboard?tab=itineraries"
                         onClick={() => setAccountMenuOpen(false)}
                         className="flex items-center gap-2.5 px-4 py-2 hover:bg-[#FAF6ED] hover:text-[#123C2D] transition"
                       >
@@ -231,7 +231,7 @@ export function Header() {
                         <span>Upcoming Reservations</span>
                       </Link>
                       <Link
-                        href="/dashboard?tab=past"
+                        href="/dashboard?tab=archive"
                         onClick={() => setAccountMenuOpen(false)}
                         className="flex items-center gap-2.5 px-4 py-2 hover:bg-[#FAF6ED] hover:text-[#123C2D] transition"
                       >
