@@ -1,16 +1,11 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
 
-// Public OAuth Client ID for Daastaan Web Client
 const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID ||
-  process.env.AUTH_GOOGLE_ID ||
-  '281603302527-bkee3nu9epapbvr4cok0cqp2shp9bola.apps.googleusercontent.com';
+  process.env.GOOGLE_CLIENT_ID || process.env.AUTH_GOOGLE_ID || '';
 
 const GOOGLE_CLIENT_SECRET =
-  process.env.GOOGLE_CLIENT_SECRET ||
-  process.env.AUTH_GOOGLE_SECRET ||
-  '';
+  process.env.GOOGLE_CLIENT_SECRET || process.env.AUTH_GOOGLE_SECRET || '';
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
@@ -37,9 +32,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       return token;
     },
   },
-  secret:
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    '2uSYvvXPM9H7wSc01qFgKfuPlZyZmhcQgYL0VmTlHx4=',
+  secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   trustHost: true,
 });

@@ -6,7 +6,15 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common'
-import { Request, Response } from 'express'
+
+interface HttpRequestLike {
+  method: string
+  url: string
+}
+
+interface HttpResponseLike {
+  status(code: number): { json(body: unknown): void }
+}
 
 interface ErrorResponse {
   data: null
@@ -23,8 +31,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp()
-    const response = ctx.getResponse<Response>()
-    const request = ctx.getRequest<Request>()
+    const response = ctx.getResponse<HttpResponseLike>()
+    const request = ctx.getRequest<HttpRequestLike>()
 
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR
     let message: string | string[] = 'Internal server error'

@@ -264,9 +264,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const login = async (email: string, _pass: string): Promise<boolean> => {
+  const login = async (email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      if (apiUrl) {
+        const res = await fetch(`${apiUrl}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ email, password }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const apiUser = json?.data?.user || json?.user;
+          if (apiUser) {
+            persistUser({
+              id: apiUser.id,
+              name: apiUser.name,
+              email: apiUser.email,
+              avatarUrl: apiUser.avatarUrl || undefined,
+              phone: apiUser.phone || '',
+              country: apiUser.country || 'Pakistan',
+              referralCode: apiUser.referralCode || 'DAASTAAN-MEMBER',
+              walletCreditPkr: apiUser.walletCreditPkr ?? 0,
+              emailVerified: Boolean(apiUser.emailVerified),
+              dietaryPreferences: apiUser.dietaryPreferences || ['Halal Only'],
+              mobilityNotes: apiUser.mobilityNotes || '',
+            });
+            setIsLoading(false);
+            return true;
+          }
+        }
+      }
+    } catch {
+      // Fallback to local session when backend API is offline
+    }
+
+    await new Promise((r) => setTimeout(r, 400));
 
     const standardUser: UserProfile = {
       id: 'usr_traveller_std',
@@ -293,9 +328,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  const signup = async (name: string, email: string, _pass: string): Promise<boolean> => {
+  const signup = async (name: string, email: string, password: string): Promise<boolean> => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 700));
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      if (apiUrl) {
+        const res = await fetch(`${apiUrl}/auth/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ name, email, password }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const apiUser = json?.data?.user || json?.user;
+          if (apiUser) {
+            persistUser({
+              id: apiUser.id,
+              name: apiUser.name,
+              email: apiUser.email,
+              avatarUrl: apiUser.avatarUrl || undefined,
+              phone: apiUser.phone || '',
+              country: apiUser.country || 'International Guest',
+              referralCode: apiUser.referralCode || 'DAASTAAN-NEW',
+              walletCreditPkr: apiUser.walletCreditPkr ?? 0,
+              emailVerified: Boolean(apiUser.emailVerified),
+              emergencyContact: { name: '', relationship: '', phone: '', whatsapp: '' },
+              dietaryPreferences: ['Halal'],
+              mobilityNotes: '',
+            });
+            setIsLoading(false);
+            return true;
+          }
+        }
+      }
+    } catch {
+      // Fallback to local session when backend API is offline
+    }
+
+    await new Promise((r) => setTimeout(r, 400));
 
     const ref = `${name.slice(0, 4).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -326,6 +397,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     persistUser(null);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (apiUrl) {
+      fetch(`${apiUrl}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
+    }
     try {
       nextAuthSignOut({ redirect: false });
     } catch {
@@ -337,12 +412,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!user) return;
     const modified = { ...user, ...updated };
     persistUser(modified);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (apiUrl) {
+      fetch(`${apiUrl}/users/me`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(updated),
+      }).catch(() => {});
+    }
   };
 
   const updateEmergencyContact = (contact: NonNullable<UserProfile['emergencyContact']>) => {
     if (!user) return;
     const modified = { ...user, emergencyContact: contact };
     persistUser(modified);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    if (apiUrl) {
+      fetch(`${apiUrl}/users/me/emergency-contact`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(contact),
+      }).catch(() => {});
+    }
   };
 
   const addReservation = (res: Reservation) => {

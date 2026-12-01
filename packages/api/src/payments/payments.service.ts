@@ -16,7 +16,7 @@ export class PaymentsService {
     const secretKey = process.env.STRIPE_SECRET_KEY;
     if (secretKey) {
       this.stripe = new Stripe(secretKey, {
-        apiVersion: '2024-11-20.acacia',
+        apiVersion: '2025-02-24.acacia',
       });
       this.logger.log('[Stripe] Initialized live/test Stripe SDK');
     } else {

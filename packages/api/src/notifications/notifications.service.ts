@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 
 export interface BookingEmailPayload {
   bookingId: string;
@@ -30,6 +31,8 @@ export interface GuideDispatchPayload {
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
 
   async sendEmail(to: string, subject: string, htmlContent: string) {
     this.logger.log(`[Email] Dispatching to ${to}: ${subject}`);
@@ -134,5 +137,61 @@ export class NotificationsService {
       `[Guide Assignment] ${payload.tourName} — ${payload.tourDate}`,
       html,
     );
+  }
+
+  /**
+   * Dispatches welcome email after social or email signup
+   */
+  async sendWelcomeEmail(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return;
+
+    const html = `
+      <div style="font-family: Georgia, serif; background: #FAF6ED; padding: 28px; color: #123C2D;">
+        <h1>Khush Amdeed to Daastaan-e-Pakistan, ${user.name}</h1>
+        <p style="font-family: sans-serif; font-size: 14px; color: #333;">
+          Your Heritage Patron profile is ready. Share your personal code <strong>${user.referralCode}</strong> with fellow travellers.
+        </p>
+      </div>
+    `;
+    return this.sendEmail(user.email, 'Welcome to Daastaan-e-Pakistan', html);
+  }
+
+  /**
+   * Dispatches account email verification link
+   */
+  async sendVerificationEmail(userId: string, token: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return;
+
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const verifyUrl = `${frontendUrl}/verify-email?token=${encodeURIComponent(token)}`;
+    const html = `
+      <div style="font-family: sans-serif; padding: 24px; color: #123C2D;">
+        <h2>Verify your Daastaan-e-Pakistan email</h2>
+        <p>Hello ${user.name}, please verify your email address by visiting the link below:</p>
+        <p><a href="${verifyUrl}">${verifyUrl}</a></p>
+      </div>
+    `;
+    return this.sendEmail(user.email, 'Verify your email — Daastaan-e-Pakistan', html);
+  }
+
+  /**
+   * Dispatches password reset link
+   */
+  async sendPasswordResetEmail(userId: string, token: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return;
+
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const resetUrl = `${frontendUrl}/forgot-password?token=${encodeURIComponent(token)}`;
+    const html = `
+      <div style="font-family: sans-serif; padding: 24px; color: #123C2D;">
+        <h2>Reset your Daastaan-e-Pakistan password</h2>
+        <p>Hello ${user.name}, click the link below to choose a new password (valid for 1 hour):</p>
+        <p><a href="${resetUrl}">${resetUrl}</a></p>
+      </div>
+    `;
+    return this.sendEmail(user.email, 'Password Reset Request — Daastaan-e-Pakistan', html);
   }
 }

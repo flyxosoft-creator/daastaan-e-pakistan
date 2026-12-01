@@ -21,6 +21,7 @@ import { ContentModule } from './content/content.module'
 import { AnalyticsModule } from './analytics/analytics.module'
 import { NotificationsModule } from './notifications/notifications.module'
 import { CommonModule } from './common/common.module'
+import { AppController } from './app.controller'
 
 @Module({
   imports: [
@@ -83,6 +84,7 @@ import { CommonModule } from './common/common.module'
     ContentModule,
     AnalyticsModule,
   ],
+  controllers: [AppController],
 })
 export class AppModule {}
 

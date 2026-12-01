@@ -112,15 +112,19 @@ model User {
   phone                 String?
   country               String?
   avatarUrl             String?
+  googleId              String?   @unique
   emailVerified         Boolean   @default(false)
   emailVerifyToken      String?
   emailVerifyExpiry     DateTime?
   passwordHash          String?
   emergencyContactEnc   String?   // AES-256 encrypted JSON (FR-118)
+  dietaryPreferences    String[]  @default([])
+  mobilityNotes         String?
   referralCode          String    @unique
   walletCreditPkr       Int       @default(0)
   loginAttempts         Int       @default(0)
   lockedUntil           DateTime?
+  acceptedTermsAt       DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   deletedAt             DateTime? // Soft delete (FR-044)
@@ -134,6 +138,8 @@ model User {
   newsletterSub         NewsletterSubscriber?
   sessions              Session[]
   auditLogs             AuditLog[]
+  emailVerificationToken EmailVerificationToken?
+  passwordResetToken    PasswordResetToken?
 
   @@index([email])
   @@index([referralCode])
@@ -159,15 +165,40 @@ model Account {
 // ─── Session ──────────────────────────────────────────────────────────────────
 
 model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  rememberMe Boolean  @default(false)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@map("sessions")
+}
+
+// ─── Verification & Password Reset Tokens ────────────────────────────────────
+
+model EmailVerificationToken {
   id        String   @id @default(cuid())
-  userId    String
+  userId    String   @unique
   token     String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([token])
-  @@map("sessions")
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
 }
 
 // ─── Admin User ───────────────────────────────────────────────────────────────

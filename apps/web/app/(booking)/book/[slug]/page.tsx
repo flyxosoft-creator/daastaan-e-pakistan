@@ -10,6 +10,7 @@ import { StepGuideSelect, GuideOption } from '@/components/booking/step-guide-se
 import { StepAddonsSafety, AddOnOption } from '@/components/booking/step-addons-safety';
 import { StepReviewPayment } from '@/components/booking/step-review-payment';
 import { formatPrice } from '@/lib/currency';
+import { useAuth } from '@/lib/auth-context';
 import {
   Calendar,
   Clock,
@@ -69,6 +70,7 @@ export default function BookTourPage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const resolvedParams = use(params);
+  const { user, addReservation } = useAuth();
 
   // Initial parameters from URL query param if present
   const initialParty = parseInt(searchParams?.get('partySize') || '2', 10);
@@ -190,7 +192,7 @@ export default function BookTourPage({
   };
 
   // Complete Booking
-  const handleCompleteBooking = () => {
+  const handleCompleteBooking = async () => {
     if (safetyLayerActive && (!emergencyContact.name || !emergencyContact.phone)) {
       alert('Please fill out your Emergency Contact name and phone number for Universal Safety.');
       return;
@@ -206,11 +208,66 @@ export default function BookTourPage({
 
     setLoading(true);
 
-    setTimeout(() => {
+    const bookingId = `BK-${Math.floor(1090 + Math.random() * 800)}`;
+    const customerName = user?.name || emergencyContact.name || 'Valued Traveller';
+    const customerEmail = user?.email || 'guest@daastaan.com';
+
+    const newBookingPayload = {
+      id: bookingId,
+      customer: customerName,
+      email: customerEmail,
+      packageTitle,
+      city: cityName,
+      date: startDate,
+      partySize,
+      guide: guideDisplayName,
+      status: 'CONFIRMED',
+      totalPkr,
+      gateway: `STRIPE (${currency})`,
+      safetyActive: safetyLayerActive,
+    };
+
+    try {
+      await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newBookingPayload),
+      });
+
+      // Also persist to customer's own upcoming reservations in auth state
+      addReservation({
+        id: `res-${Date.now()}`,
+        bookingReference: `DEP-${cityName.slice(0, 3).toUpperCase()}-${Math.floor(10000 + Math.random() * 90000)}`,
+        packageSlug: resolvedParams.slug,
+        packageTitle,
+        tier: 'SIGNATURE',
+        image: '/images/packages/lahore/shaam-e-mughal.jpg',
+        city: cityName,
+        startDate,
+        endDate,
+        partySize,
+        totalPricePkr: totalPkr,
+        currency,
+        status: 'CONFIRMED',
+        guide: {
+          name: guideDisplayName,
+          avatarUrl:
+            assignedGuideObj?.avatarUrl ||
+            'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=300&auto=format&fit=crop',
+          phone: '+92 300 8492551',
+          languages: ['English', 'Urdu'],
+          rating: 4.9,
+        },
+        meetingPoint: pickupLocation || 'Designated Assembly Point, City Center',
+        safetyTrackingToken: `token_${bookingId.toLowerCase()}`,
+        hasReviewed: false,
+      });
+    } catch (e) {
+      console.warn('Booking sync warning:', e);
+    } finally {
       setLoading(false);
-      // Route to success page with booking ID
-      router.push(`/booking/BK-1090/success?city=${cityName}&party=${partySize}`);
-    }, 1200);
+      router.push(`/booking/${bookingId}/success?city=${cityName}&party=${partySize}`);
+    }
   };
 
   const assignedGuideObj = MOCK_GUIDES.find((g) => g.id === selectedGuideId);

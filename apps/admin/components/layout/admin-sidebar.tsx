@@ -25,6 +25,7 @@ const NAV_ITEMS = [
     section: 'Operations',
     items: [
       { label: 'Bookings', href: '/bookings', icon: CalendarCheck },
+      { label: 'Cities & SEO', href: '/cities', icon: MapPin },
       { label: 'Guides & Vetting', href: '/guides', icon: Users },
       { label: 'Packages & Tiers', href: '/packages', icon: Compass },
       { label: 'Payments & Payouts', href: '/payments', icon: CreditCard },

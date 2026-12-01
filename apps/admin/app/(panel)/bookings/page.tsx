@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Search, Filter, Eye, RefreshCw, AlertCircle, CheckCircle } from 'lucide-react';
+import { toast } from 'sonner';
 
 const MOCK_BOOKINGS = [
   {
@@ -78,10 +79,40 @@ const MOCK_BOOKINGS = [
 ];
 
 export default function BookingsPage() {
+  const [bookings, setBookings] = useState(MOCK_BOOKINGS);
+  const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  const filtered = MOCK_BOOKINGS.filter((b) => {
+  const fetchLiveBookings = async () => {
+    setLoading(true);
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_WEB_URL
+        ? `${process.env.NEXT_PUBLIC_WEB_URL}/api/bookings`
+        : typeof window !== 'undefined' && window.location.hostname === 'localhost'
+        ? 'http://localhost:3000/api/bookings'
+        : 'https://daastaan-e-pakistan.vercel.app/api/bookings';
+
+      const res = await fetch(apiUrl);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data && Array.isArray(json.data)) {
+          setBookings(json.data);
+          toast.success(`Synchronized ${json.data.length} live bookings`);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch live bookings, using baseline:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLiveBookings();
+  }, []);
+
+  const filtered = bookings.filter((b) => {
     if (statusFilter && b.status !== statusFilter) return false;
     if (searchTerm) {
       const matchName = b.customer.toLowerCase().includes(searchTerm.toLowerCase());
@@ -105,9 +136,20 @@ export default function BookingsPage() {
           </p>
         </div>
 
-        <button className="px-4 py-2 bg-[#123C2D] text-white text-xs font-bold rounded-xl hover:bg-[#1a5540] transition shadow-sm">
-          Download CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={fetchLiveBookings}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 text-xs font-bold rounded-xl hover:bg-gray-50 transition shadow-sm cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#B99550] ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'Refreshing...' : 'Refresh Live'}</span>
+          </button>
+          <button className="px-4 py-2 bg-[#123C2D] text-white text-xs font-bold rounded-xl hover:bg-[#1a5540] transition shadow-sm">
+            Download CSV
+          </button>
+        </div>
       </div>
 
       {/* Filter & Search Bar */}

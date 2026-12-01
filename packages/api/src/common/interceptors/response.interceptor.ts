@@ -4,8 +4,6 @@ import {
   ExecutionContext,
   CallHandler,
 } from '@nestjs/common'
-import { Observable } from 'rxjs'
-import { map } from 'rxjs/operators'
 
 export interface PaginatedResult<T> {
   items: T[]
@@ -34,29 +32,32 @@ function isPaginatedResult<T>(value: unknown): value is PaginatedResult<T> {
 }
 
 @Injectable()
-export class ResponseInterceptor<T>
-  implements NestInterceptor<T, ApiResponse<T | T[]>>
-{
-  intercept(
-    _context: ExecutionContext,
-    next: CallHandler<T>,
-  ): Observable<ApiResponse<T | T[]>> {
-    return next.handle().pipe(
-      map((data: unknown) => {
-        if (isPaginatedResult<T>(data)) {
-          return {
-            data: data.items,
-            meta: data.meta,
-            error: null,
-          } as ApiResponse<T[]>
-        }
-
+export class ResponseInterceptor<T> implements NestInterceptor<T, any> {
+  intercept(_context: ExecutionContext, next: CallHandler<T>): any {
+    const transformPayload = (data: unknown): ApiResponse<T | T[]> => {
+      if (isPaginatedResult<T>(data)) {
         return {
-          data: data as T,
-          meta: null,
+          data: data.items,
+          meta: data.meta,
           error: null,
         }
-      }),
-    )
+      }
+
+      return {
+        data: data as T,
+        meta: null,
+        error: null,
+      }
+    }
+
+    return (next.handle() as any).pipe((source: any): any => ({
+      subscribe(observer: any) {
+        return source.subscribe({
+          next: (val: unknown) => observer.next(transformPayload(val)),
+          error: (err: unknown) => observer.error(err),
+          complete: () => observer.complete(),
+        })
+      },
+    }))
   }
 }
