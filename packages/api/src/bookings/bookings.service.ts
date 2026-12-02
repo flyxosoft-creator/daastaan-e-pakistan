@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -7,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PromoCodesService } from '../promo-codes/promo-codes.service';
 import { AuditService } from '../common/audit.service';
+import { FxService } from '../common/fx.service';
 import {
   BookingStatus,
   GuideStatus,
@@ -23,6 +25,7 @@ export interface CreateBookingInput {
   partySize: number;
   addOnIds?: string[];
   promoCode?: string;
+  applyWalletCredit?: boolean;
   currency?: SupportedCurrency;
   gateway?: PaymentGateway;
   safetyLayerOn?: boolean;
@@ -42,6 +45,7 @@ export class BookingsService {
     private readonly prisma: PrismaService,
     private readonly promoCodesService: PromoCodesService,
     private readonly auditService: AuditService,
+    @Optional() private readonly fxService?: FxService,
   ) {}
 
   convertPkrPaisaToMinorUnits(
@@ -221,17 +225,39 @@ export class BookingsService {
       promoCodeApplied = promoResult.code;
     }
 
-    const totalPkr = Math.max(0, subtotalPkr - discountPkr);
+    let totalPkr = Math.max(0, subtotalPkr - discountPkr);
+    let walletUsedPkr = 0;
+
+    if (input.applyWalletCredit && totalPkr > 0) {
+      const customer = await this.prisma.user.findUnique({
+        where: { id: customerId },
+        select: { walletCreditPkr: true },
+      });
+      const availableCredit = customer?.walletCreditPkr || 0;
+      if (availableCredit > 0) {
+        walletUsedPkr = Math.min(availableCredit, totalPkr);
+        totalPkr = Math.max(0, totalPkr - walletUsedPkr);
+      }
+    }
+
     const currency = input.currency || SupportedCurrency.USD;
     const gateway =
       input.gateway ||
       (currency === SupportedCurrency.PKR
         ? PaymentGateway.SAFEPAY
         : PaymentGateway.STRIPE);
-    const chargedAmount = this.convertPkrPaisaToMinorUnits(totalPkr, currency);
+    const chargedAmount = this.fxService
+      ? await this.fxService.convertPkrPaisaToMinorUnits(totalPkr, currency)
+      : this.convertPkrPaisaToMinorUnits(totalPkr, currency);
     const slotHeldUntil = new Date(Date.now() + 15 * 60 * 1000);
 
     const booking = await this.prisma.$transaction(async (tx) => {
+      if (walletUsedPkr > 0) {
+        await tx.user.update({
+          where: { id: customerId },
+          data: { walletCreditPkr: { decrement: walletUsedPkr } },
+        });
+      }
       const created = await tx.booking.create({
         data: {
           customerId,
@@ -314,6 +340,7 @@ export class BookingsService {
         packageId: pkg.id,
         guideId: selectedGuideId,
         totalPkr,
+        walletUsedPkr,
         chargedAmount,
         currency,
         gateway,
@@ -327,6 +354,7 @@ export class BookingsService {
         subtotalPkr,
         addOnsPkr,
         discountPkr,
+        walletUsedPkr,
         totalPkr,
         chargedAmount,
         currency,

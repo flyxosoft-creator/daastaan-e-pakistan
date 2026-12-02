@@ -204,6 +204,11 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/faq" className="hover:text-[#D4AF6E] transition-colors font-medium">
+                  FAQs &amp; Trip Prep
+                </Link>
+              </li>
+              <li>
                 <Link href="/contact" className="hover:text-[#D4AF6E] transition-colors font-medium">
                   Contact Support
                 </Link>
@@ -260,11 +265,14 @@ export function Footer() {
             <Link href="/safety-guide" className="hover:text-[#D4AF6E] transition-colors">
               Universal Safety
             </Link>
-            <Link href="/about" className="hover:text-[#D4AF6E] transition-colors">
+            <Link href="/terms" className="hover:text-[#D4AF6E] transition-colors">
+              Terms of Service
+            </Link>
+            <Link href="/privacy" className="hover:text-[#D4AF6E] transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/contact" className="hover:text-[#D4AF6E] transition-colors">
-              Support
+            <Link href="/faq" className="hover:text-[#D4AF6E] transition-colors">
+              FAQ
             </Link>
           </div>
         </div>

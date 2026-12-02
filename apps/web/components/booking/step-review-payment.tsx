@@ -41,6 +41,9 @@ interface StepReviewPaymentProps {
   onApplyPromoCode: (code: string) => Promise<void>;
   promoDiscountPkr: number;
   promoError?: string | null;
+  walletCreditPkr?: number;
+  applyWalletCredit?: boolean;
+  onToggleWalletCredit?: (apply: boolean) => void;
   hasHotelPickup: boolean;
   acceptTerms: boolean;
   onToggleAcceptTerms: (accepted: boolean) => void;
@@ -73,6 +76,9 @@ export function StepReviewPayment({
   onApplyPromoCode,
   promoDiscountPkr,
   promoError,
+  walletCreditPkr = 0,
+  applyWalletCredit = false,
+  onToggleWalletCredit,
   hasHotelPickup,
   acceptTerms,
   onToggleAcceptTerms,
@@ -91,7 +97,9 @@ export function StepReviewPayment({
     basePricePkr * partySize +
     selectedAddOns.reduce((acc, a) => acc + a.pricePkr, 0);
 
-  const totalPkr = Math.max(0, subtotalPkr - promoDiscountPkr);
+  const afterPromo = Math.max(0, subtotalPkr - promoDiscountPkr);
+  const walletAppliedPkr = applyWalletCredit ? Math.min(walletCreditPkr, afterPromo) : 0;
+  const totalPkr = Math.max(0, afterPromo - walletAppliedPkr);
 
   const handlePromoClick = async () => {
     setPromoLoading(true);
@@ -257,6 +265,20 @@ export function StepReviewPayment({
             <Check className="w-3.5 h-3.5" />
             <span>Code verified: Saved {formatPrice(promoDiscountPkr, currency)}!</span>
           </div>
+        )}
+
+        {walletCreditPkr > 0 && onToggleWalletCredit && (
+          <label className="mt-2 pt-3 border-t border-gray-100 flex items-center justify-between cursor-pointer text-xs">
+            <span className="font-semibold text-[#123C2D]">
+              Apply Referral Wallet Credit ({formatPrice(walletCreditPkr, currency)} available)
+            </span>
+            <input
+              type="checkbox"
+              checked={applyWalletCredit}
+              onChange={(e) => onToggleWalletCredit(e.target.checked)}
+              className="rounded text-[#123C2D] focus:ring-[#B99550]"
+            />
+          </label>
         )}
       </div>
 

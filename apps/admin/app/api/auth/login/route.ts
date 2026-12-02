@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const email = String(body?.email || '').toLowerCase().trim();
     const password = String(body?.password || '');
+    const totpCode = body?.totpCode ? String(body.totpCode).trim() : undefined;
 
     if (!email || !password || password.length < 6) {
       return NextResponse.json(
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
       apiResponse = await fetch(`${API_BASE_URL}/auth/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(totpCode ? { totpCode } : {}) }),
       });
     } catch {
       apiResponse = null;

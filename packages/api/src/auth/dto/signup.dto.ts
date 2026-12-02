@@ -108,4 +108,36 @@ export class AdminLoginDto {
   @IsString()
   @MinLength(6)
   password: string
+
+  @ApiPropertyOptional({ example: '123456' })
+  @IsOptional()
+  @IsString()
+  totpCode?: string
+}
+
+export class AdminInviteDto {
+  @ApiProperty({ example: 'ops@daastaanpakistan.com' })
+  @IsEmail()
+  email: string
+
+  @ApiProperty({ example: 'OPS_ADMIN' })
+  @IsString()
+  role: string
+}
+
+export class AdminAcceptInviteDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(10)
+  token: string
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  name: string
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(8)
+  password: string
 }

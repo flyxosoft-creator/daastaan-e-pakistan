@@ -9,6 +9,8 @@ import {
 import { JwtService } from '@nestjs/jwt'
 import { ConfigService } from '@nestjs/config'
 import * as bcrypt from 'bcrypt'
+import * as crypto from 'crypto'
+import { AdminRole } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { CryptoService } from '../common/crypto.service'
 import { AuditService } from '../common/audit.service'
@@ -208,9 +210,78 @@ export class AuthService {
     return { user: this.sanitiseUser(user), sessionToken }
   }
 
-  // ─── Admin Login & Validation ────────────────────────────────────────────────
+  // ─── Admin Login, Invites & TOTP 2FA ────────────────────────────────────────
 
-  async adminLogin(email: string, password: string, ipAddress?: string) {
+  private generateBase32Secret(byteLen = 20): string {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+    const bytes = crypto.randomBytes(byteLen)
+    let bits = 0
+    let value = 0
+    let out = ''
+    for (const byte of bytes) {
+      value = (value << 8) | byte
+      bits += 8
+      while (bits >= 5) {
+        out += alphabet[(value >>> (bits - 5)) & 31]
+        bits -= 5
+      }
+    }
+    if (bits > 0) out += alphabet[(value << (5 - bits)) & 31]
+    return out
+  }
+
+  private decodeBase32(secret: string): Buffer {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+    const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '')
+    let bits = 0
+    let value = 0
+    const out: number[] = []
+    for (const ch of clean) {
+      const idx = alphabet.indexOf(ch)
+      if (idx === -1) continue
+      value = (value << 5) | idx
+      bits += 5
+      if (bits >= 8) {
+        out.push((value >>> (bits - 8)) & 0xff)
+        bits -= 8
+      }
+    }
+    return Buffer.from(out)
+  }
+
+  computeTotpCode(secret: string, counterOffset = 0): string {
+    const key = this.decodeBase32(secret)
+    const step = Math.floor(Date.now() / 1000 / 30) + counterOffset
+    const buf = Buffer.alloc(8)
+    buf.writeBigUInt64BE(BigInt(step))
+    const hmac = crypto.createHmac('sha1', key).update(buf).digest()
+    const offset = hmac[hmac.length - 1] & 0x0f
+    const binary =
+      ((hmac[offset] & 0x7f) << 24) |
+      ((hmac[offset + 1] & 0xff) << 16) |
+      ((hmac[offset + 2] & 0xff) << 8) |
+      (hmac[offset + 3] & 0xff)
+    return String(binary % 1_000_000).padStart(6, '0')
+  }
+
+  verifyTotpCode(secret: string, code: string): boolean {
+    const clean = (code || '').trim()
+    if (!/^\d{6}$/.test(clean)) return false
+    for (const offset of [-1, 0, 1]) {
+      const expected = this.computeTotpCode(secret, offset)
+      if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
+        return true
+      }
+    }
+    return false
+  }
+
+  async adminLogin(
+    email: string,
+    password: string,
+    ipAddress?: string,
+    totpCode?: string,
+  ) {
     const normalizedEmail = email.toLowerCase().trim()
     const admin = await this.prisma.adminUser.findUnique({
       where: { email: normalizedEmail },
@@ -233,6 +304,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid admin credentials')
     }
 
+    if (admin.twoFaEnabled) {
+      if (!totpCode) {
+        throw new UnauthorizedException('2FA_REQUIRED')
+      }
+      if (!admin.twoFaSecret || !this.verifyTotpCode(admin.twoFaSecret, totpCode)) {
+        throw new UnauthorizedException('Invalid 2FA authenticator code')
+      }
+    }
+
     await this.prisma.adminUser.update({
       where: { id: admin.id },
       data: { lastLoginAt: new Date() },
@@ -252,8 +332,180 @@ export class AuthService {
       email: admin.email,
       name: admin.name,
       role: admin.role,
+      twoFaEnabled: admin.twoFaEnabled,
       isAdmin: true,
     }
+  }
+
+  async setupAdmin2fa(adminId: string) {
+    const admin = await this.prisma.adminUser.findUnique({ where: { id: adminId } })
+    if (!admin) throw new NotFoundException('Admin account not found')
+
+    const secret = this.generateBase32Secret()
+    await this.prisma.adminUser.update({
+      where: { id: adminId },
+      data: { twoFaSecret: secret, twoFaEnabled: false },
+    })
+
+    const issuer = encodeURIComponent('Daastaan-e-Pakistan Admin')
+    const account = encodeURIComponent(admin.email)
+    return {
+      secret,
+      otpauthUrl: `otpauth://totp/${issuer}:${account}?secret=${secret}&issuer=${issuer}&digits=6&period=30`,
+    }
+  }
+
+  async enableAdmin2fa(adminId: string, totpCode: string) {
+    const admin = await this.prisma.adminUser.findUnique({ where: { id: adminId } })
+    if (!admin || !admin.twoFaSecret) {
+      throw new BadRequestException('Initialize 2FA setup before enabling')
+    }
+    if (!this.verifyTotpCode(admin.twoFaSecret, totpCode)) {
+      throw new BadRequestException('Invalid 6-digit verification code')
+    }
+
+    await this.prisma.adminUser.update({
+      where: { id: adminId },
+      data: { twoFaEnabled: true },
+    })
+    await this.auditService.log({
+      actorType: 'ADMIN',
+      actorId: adminId,
+      action: 'ADMIN_2FA_ENABLED',
+      entityType: 'AdminUser',
+      entityId: adminId,
+    })
+    return { twoFaEnabled: true }
+  }
+
+  async disableAdmin2fa(adminId: string, totpCode: string) {
+    const admin = await this.prisma.adminUser.findUnique({ where: { id: adminId } })
+    if (!admin || !admin.twoFaEnabled || !admin.twoFaSecret) {
+      throw new BadRequestException('2FA is not currently enabled')
+    }
+    if (!this.verifyTotpCode(admin.twoFaSecret, totpCode)) {
+      throw new UnauthorizedException('Invalid 6-digit authenticator code')
+    }
+
+    await this.prisma.adminUser.update({
+      where: { id: adminId },
+      data: { twoFaEnabled: false, twoFaSecret: null },
+    })
+    await this.auditService.log({
+      actorType: 'ADMIN',
+      actorId: adminId,
+      action: 'ADMIN_2FA_DISABLED',
+      entityType: 'AdminUser',
+      entityId: adminId,
+    })
+    return { twoFaEnabled: false }
+  }
+
+  async inviteAdmin(email: string, role: AdminRole, inviterId: string) {
+    const cleanEmail = email.toLowerCase().trim()
+    const existing = await this.prisma.adminUser.findUnique({
+      where: { email: cleanEmail },
+    })
+    if (existing) {
+      throw new ConflictException(`Staff member '${cleanEmail}' already exists`)
+    }
+
+    const inviteToken = this.jwtService.sign(
+      { type: 'admin_invite', email: cleanEmail, role, invitedBy: inviterId },
+      { expiresIn: '48h' },
+    )
+
+    const adminUrl = process.env.ADMIN_APP_URL || 'http://localhost:3001'
+    const inviteUrl = `${adminUrl}/accept-invite?token=${encodeURIComponent(inviteToken)}`
+
+    await this.notificationsService
+      .sendEmail(
+        cleanEmail,
+        'Invitation to Daastaan-e-Pakistan Admin Operations',
+        `<div style="font-family: sans-serif; padding: 20px; color: #123C2D;"><h2>Staff Operations Invite (${role})</h2><p>You have been invited to join the Daastaan-e-Pakistan admin console. Complete your account setup within 48 hours:</p><p><a href="${inviteUrl}">${inviteUrl}</a></p></div>`,
+      )
+      .catch(() => {})
+
+    await this.auditService.log({
+      actorType: 'ADMIN',
+      actorId: inviterId,
+      action: 'ADMIN_INVITED',
+      entityType: 'AdminUser',
+      metadata: { invitedEmail: cleanEmail, role },
+    })
+
+    return { email: cleanEmail, role, inviteToken, inviteUrl }
+  }
+
+  async acceptAdminInvite(
+    token: string,
+    name: string,
+    password: string,
+    ipAddress?: string,
+  ) {
+    let payload: any
+    try {
+      payload = this.jwtService.verify(token)
+    } catch {
+      throw new BadRequestException('Invalid or expired admin invitation token')
+    }
+    if (payload?.type !== 'admin_invite' || !payload?.email) {
+      throw new BadRequestException('Invalid admin invitation payload')
+    }
+
+    const existing = await this.prisma.adminUser.findUnique({
+      where: { email: payload.email },
+    })
+    if (existing) {
+      throw new ConflictException('Admin account already exists for this email')
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS)
+    const created = await this.prisma.adminUser.create({
+      data: {
+        email: payload.email,
+        name: name.trim(),
+        passwordHash,
+        role: payload.role || AdminRole.OPS_ADMIN,
+        invitedBy: payload.invitedBy || null,
+        isActive: true,
+      },
+    })
+
+    await this.auditService.log({
+      actorType: 'ADMIN',
+      actorId: created.id,
+      action: 'ADMIN_INVITE_ACCEPTED',
+      entityType: 'AdminUser',
+      entityId: created.id,
+      ipAddress,
+    })
+
+    return {
+      id: created.id,
+      email: created.email,
+      name: created.name,
+      role: created.role,
+      twoFaEnabled: created.twoFaEnabled,
+      isAdmin: true,
+    }
+  }
+
+  async listAdmins() {
+    return this.prisma.adminUser.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        isActive: true,
+        twoFaEnabled: true,
+        invitedBy: true,
+        lastLoginAt: true,
+        createdAt: true,
+      },
+    })
   }
 
   async validateAdmin(adminId: string) {

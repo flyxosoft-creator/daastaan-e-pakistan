@@ -110,7 +110,7 @@ export function PackageCard({ pkg }: PackageCardProps) {
             <span>Verified Local Guide</span>
           </div>
           <Link
-            href={`/package/${pkg.slug}`}
+            href={`/packages/${pkg.slug}`}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#123C2D] group-hover:bg-gradient-to-r group-hover:from-[#B99550] group-hover:to-[#D4AF6E] text-white group-hover:text-[#0A2418] text-xs font-bold transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] shadow-sm group-hover:shadow-[0_4px_16px_-2px_rgba(185,149,80,0.5)]"
           >
             <span>View Details</span>

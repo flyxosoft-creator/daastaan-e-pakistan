@@ -24,9 +24,14 @@ import {
   VerifyEmailDto,
   GoogleSyncDto,
   AdminLoginDto,
+  AdminInviteDto,
+  AdminAcceptInviteDto,
 } from './dto/signup.dto'
+import { AdminRole } from '@prisma/client'
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard'
 import { AdminAuthGuard } from '../common/guards/admin-auth.guard'
+import { RolesGuard } from '../common/guards/roles.guard'
+import { Roles } from '../common/decorators/roles.decorator'
 import { CurrentUser } from '../common/decorators/current-user.decorator'
 
 @ApiTags('Auth')
@@ -220,13 +225,18 @@ export class AuthController {
 
   @Post('admin/login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Authenticate staff member against AdminUser table' })
+  @ApiOperation({ summary: 'Authenticate staff member against AdminUser table (supports TOTP 2FA)' })
   async adminLogin(
     @Body() dto: AdminLoginDto,
     @Req() req: any,
     @Res({ passthrough: true }) res: any,
   ) {
-    const admin = await this.authService.adminLogin(dto.email, dto.password, req.ip)
+    const admin = await this.authService.adminLogin(
+      dto.email,
+      dto.password,
+      req.ip,
+      dto.totpCode,
+    )
     const accessToken = this.jwtService.sign({
       sub: admin.id,
       email: admin.email,
@@ -250,5 +260,82 @@ export class AuthController {
   @ApiOperation({ summary: 'Get authenticated admin profile' })
   async adminMe(@CurrentUser() admin: any) {
     return admin
+  }
+
+  @Get('admin/staff')
+  @UseGuards(AdminAuthGuard, RolesGuard)
+  @Roles(AdminRole.SUPER_ADMIN as any)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List all admin staff accounts (SUPER_ADMIN)' })
+  async listAdmins() {
+    return this.authService.listAdmins()
+  }
+
+  @Post('admin/invite')
+  @UseGuards(AdminAuthGuard, RolesGuard)
+  @Roles(AdminRole.SUPER_ADMIN as any)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Invite a new staff member (SUPER_ADMIN only)' })
+  async inviteAdmin(@Body() dto: AdminInviteDto, @CurrentUser() admin: any) {
+    return this.authService.inviteAdmin(
+      dto.email,
+      (dto.role as AdminRole) || AdminRole.OPS_ADMIN,
+      admin.id,
+    )
+  }
+
+  @Post('admin/accept-invite')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Accept staff invite token and create AdminUser password' })
+  async acceptInvite(
+    @Body() dto: AdminAcceptInviteDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res: any,
+  ) {
+    const admin = await this.authService.acceptAdminInvite(
+      dto.token,
+      dto.name,
+      dto.password,
+      req.ip,
+    )
+    const accessToken = this.jwtService.sign({
+      sub: admin.id,
+      email: admin.email,
+      isAdmin: true,
+      role: admin.role,
+    })
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production'
+    res.cookie('dep_admin_session', accessToken, {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: '/',
+    })
+    return { admin, accessToken }
+  }
+
+  @Post('admin/2fa/setup')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Generate TOTP 2FA secret and provisioning URI' })
+  async setup2fa(@CurrentUser() admin: any) {
+    return this.authService.setupAdmin2fa(admin.id)
+  }
+
+  @Post('admin/2fa/enable')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify 6-digit code and enable Admin 2FA' })
+  async enable2fa(@CurrentUser() admin: any, @Body() body: { code: string }) {
+    return this.authService.enableAdmin2fa(admin.id, body.code)
+  }
+
+  @Post('admin/2fa/disable')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify 6-digit code and disable Admin 2FA' })
+  async disable2fa(@CurrentUser() admin: any, @Body() body: { code: string }) {
+    return this.authService.disableAdmin2fa(admin.id, body.code)
   }
 }

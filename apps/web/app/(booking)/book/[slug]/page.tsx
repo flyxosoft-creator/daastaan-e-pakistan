@@ -88,6 +88,7 @@ export default function BookTourPage({
   const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
   const [promoDiscountPkr, setPromoDiscountPkr] = useState(0);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [applyWalletCredit, setApplyWalletCredit] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [currency, setCurrency] = useState<'USD' | 'GBP'>(
     paramCurrency === 'GBP' ? 'GBP' : 'USD',
@@ -199,7 +200,10 @@ export default function BookTourPage({
   const subtotalPkr =
     basePricePkr * partySize +
     selectedAddOns.reduce((acc, a) => acc + a.pricePkr, 0);
-  const totalPkr = Math.max(0, subtotalPkr - promoDiscountPkr);
+  const afterPromo = Math.max(0, subtotalPkr - promoDiscountPkr);
+  const walletAvailablePkr = user?.walletCreditPkr || 0;
+  const walletUsedPkr = applyWalletCredit ? Math.min(walletAvailablePkr, afterPromo) : 0;
+  const totalPkr = Math.max(0, afterPromo - walletUsedPkr);
 
   const handleToggleAddOn = (id: string) => {
     setSelectedAddOnIds((prev) =>
@@ -299,6 +303,7 @@ export default function BookTourPage({
           partySize,
           addOnIds: selectedAddOnIds,
           promoCode: appliedPromoCode || undefined,
+          applyWalletCredit,
           currency: selectedGateway === 'SAFEPAY' ? 'PKR' : currency,
           gateway: selectedGateway,
           safetyLayerOn: safetyLayerActive,
@@ -560,6 +565,9 @@ export default function BookTourPage({
                     onApplyPromoCode={handleApplyPromoCode}
                     promoDiscountPkr={promoDiscountPkr}
                     promoError={promoError}
+                    walletCreditPkr={walletAvailablePkr}
+                    applyWalletCredit={applyWalletCredit}
+                    onToggleWalletCredit={setApplyWalletCredit}
                     hasHotelPickup={hasHotelPickup}
                     acceptTerms={acceptTerms}
                     onToggleAcceptTerms={setAcceptTerms}
@@ -704,6 +712,13 @@ export default function BookTourPage({
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>Promo ({appliedPromoCode})</span>
                     <span>-{formatPrice(promoDiscountPkr, currency)}</span>
+                  </div>
+                )}
+
+                {walletUsedPkr > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Wallet Credit</span>
+                    <span>-{formatPrice(walletUsedPkr, currency)}</span>
                   </div>
                 )}
 
