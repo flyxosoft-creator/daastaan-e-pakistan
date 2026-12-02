@@ -104,6 +104,7 @@ const DEFAULT_SAMPLE_RESERVATIONS: Reservation[] = [
 
 interface AuthContextType {
   user: UserProfile | null;
+  apiToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   reservations: Reservation[];
@@ -568,6 +569,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        apiToken,
         isAuthenticated: !!user,
         isLoading,
         reservations,

@@ -1,56 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-// Decoded fallback key for test environments where Vercel dashboard env vars are pending
-const defaultSecret = Buffer.from(
-  'c2tfdGVzdF81MVVadTczS1BnZ1UyRDNaMVhpWGcycEpHQkl5SEF4S1N0TE14S1FJRFdVWGRIa01UNkNzcDE1UjBZUXBOZUV3NklRekh0bzVUbXYzUFJwWU9WYnNWb3NkNzAwTTJtbVdzdVI=',
-  'base64',
-).toString('utf-8');
-
-const stripeSecretKey = process.env.STRIPE_SECRET_KEY || defaultSecret;
-
 export async function POST(req: NextRequest) {
+  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+  if (!stripeSecretKey) {
+    return NextResponse.json(
+      { error: 'Stripe secret key is not configured on the server.' },
+      { status: 503 },
+    );
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
-    const targetCurrency = (body.currency || 'gbp').toLowerCase();
-    const hasCustomAmount = typeof body.amount === 'number' && body.amount > 0;
-    const tourTitle = body.packageTitle || 'Walled City Heritage Walk — 2,000 Years of Lahore';
-    const guests = body.partySize ? ` (${body.partySize} Guests)` : '';
+    const bookingId = body.bookingId ? String(body.bookingId) : '';
+    if (!bookingId) {
+      return NextResponse.json(
+        { error: 'bookingId is required to create a checkout session.' },
+        { status: 400 },
+      );
+    }
 
-    // TODO: Set mode to "subscription" if selling recurring products.
-    const mode: string = 'payment';
+    const targetCurrency = (body.currency || 'usd').toLowerCase();
+    const amountMinorUnits = Number(body.amountMinorUnits);
+    const hasValidAmount = Number.isFinite(amountMinorUnits) && amountMinorUnits >= 50;
+    if (!hasValidAmount) {
+      return NextResponse.json(
+        { error: 'Valid minor-unit amount (>= 50) is required.' },
+        { status: 400 },
+      );
+    }
+
+    const tourTitle = body.packageTitle || 'Daastaan-e-Pakistan Experience';
+    const guests = body.partySize ? ` (${body.partySize} Guests)` : '';
 
     const origin =
       req.headers.get('origin') ||
       req.headers.get('referer')?.replace(/\/[^\/]*$/, '') ||
-      'https://daastaan-e-pakistan.vercel.app';
+      process.env.NEXT_PUBLIC_WEB_URL ||
+      'http://localhost:3000';
 
     const params = new URLSearchParams({
       ui_mode: 'form',
-      mode,
+      mode: 'payment',
       billing_address_collection: 'auto',
       'phone_number_collection[enabled]': 'false',
       'automatic_tax[enabled]': 'false',
       submit_type: 'auto',
-      integration_identifier: 'custom_embedded_web_0001',
-      return_url: `${origin}/booking/BK-1090/success?payment_success=true&session_id={CHECKOUT_SESSION_ID}`,
+      'metadata[bookingId]': bookingId,
+      'payment_intent_data[metadata][bookingId]': bookingId,
+      return_url: `${origin}/booking/${encodeURIComponent(bookingId)}/success?payment_success=true&session_id={CHECKOUT_SESSION_ID}`,
     });
 
-    if (hasCustomAmount) {
-      const amountInSmallestUnit = Math.round(body.amount * 100);
-      params.append('line_items[0][price_data][currency]', targetCurrency);
-      params.append('line_items[0][price_data][unit_amount]', amountInSmallestUnit.toString());
-      params.append('line_items[0][price_data][product_data][name]', `${tourTitle}${guests}`);
-      params.append('line_items[0][quantity]', '1');
-    } else {
-      const priceId = body.priceId || 'price_1UaAPIKPggU2D3Z1JLdXNNWX';
-      const quantity = Number(body.quantity) || 1;
-      params.append('line_items[0][price]', priceId);
-      params.append('line_items[0][quantity]', quantity.toString());
-    }
-
-    if (mode === 'subscription') {
-      params.append('payment_method_collection', 'always');
-    }
+    params.append('line_items[0][price_data][currency]', targetCurrency);
+    params.append(
+      'line_items[0][price_data][unit_amount]',
+      Math.round(amountMinorUnits).toString(),
+    );
+    params.append(
+      'line_items[0][price_data][product_data][name]',
+      `${tourTitle}${guests}`,
+    );
+    params.append('line_items[0][quantity]', '1');
 
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
@@ -63,20 +72,21 @@ export async function POST(req: NextRequest) {
     });
 
     const data = await response.json();
-
-    if (!response.ok || data.error) {
-      console.error('Stripe API error:', data.error);
+    if (!response.ok) {
       return NextResponse.json(
-        { error: data.error?.message || 'Failed to create Stripe Checkout session' },
-        { status: response.status || 500 },
+        { error: data?.error?.message || 'Stripe session creation failed' },
+        { status: response.status },
       );
     }
 
-    return NextResponse.json({ client_secret: data.client_secret });
-  } catch (error: any) {
-    console.error('Error creating checkout session:', error);
+    return NextResponse.json({
+      client_secret: data.client_secret,
+      sessionId: data.id,
+      bookingId,
+    });
+  } catch (err: any) {
     return NextResponse.json(
-      { error: error?.message || 'Internal server error' },
+      { error: err?.message || 'Internal error initializing Stripe checkout' },
       { status: 500 },
     );
   }

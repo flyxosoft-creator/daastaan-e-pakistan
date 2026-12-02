@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, use } from 'react';
+import React, { use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Header } from '@/components/layout/header';
@@ -16,51 +16,26 @@ import {
   Clock,
   Users,
   ShieldCheck,
-  CheckCircle,
   ArrowRight,
   ArrowLeft,
-  MapPin,
   Lock,
+  AlertCircle,
 } from 'lucide-react';
 
-const MOCK_GUIDES: GuideOption[] = [
-  {
-    id: 'guide-01',
-    name: 'Tariq Mehmood',
-    gender: 'MALE',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=300&auto=format&fit=crop',
-    rating: 4.9,
-    reviewCount: 47,
-    specialities: ['Walled City', 'Mughal Architecture', 'Street Food'],
-    languages: ['Urdu', 'English', 'Punjabi'],
-    bio: 'Third-generation Lahorite with 12 years of guiding through Androon Lahore.',
-    isVerified: true,
-  },
-  {
-    id: 'guide-02',
-    name: 'Ayesha Riaz',
-    gender: 'FEMALE',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300&auto=format&fit=crop',
-    rating: 4.9,
-    reviewCount: 38,
-    specialities: ['Women\'s Heritage', 'Crafts & Bazaars', 'Food Trail'],
-    languages: ['Urdu', 'English'],
-    bio: 'Cultural historian specializing in female solo travellers and local crafts.',
-    isVerified: true,
-  },
-  {
-    id: 'guide-03',
-    name: 'Bilal Hussain',
-    gender: 'MALE',
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=300&auto=format&fit=crop',
-    rating: 4.8,
-    reviewCount: 29,
-    specialities: ['Hiking', 'Margalla Hills', 'Flora & Fauna'],
-    languages: ['Urdu', 'English'],
-    bio: 'Certified trekking guide and Islamabad native leading trails since 2015.',
-    isVerified: true,
-  },
-];
+interface PackageDetail {
+  id: string;
+  slug: string;
+  title: string;
+  tier: string;
+  durationHours: number | null;
+  durationDays: number | null;
+  minParty: number;
+  maxParty: number;
+  basePricePkr: number;
+  images: string[];
+  city: { id: string; name: string; slug: string };
+  addOns: AddOnOption[];
+}
 
 export default function BookTourPage({
   params,
@@ -70,9 +45,8 @@ export default function BookTourPage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const resolvedParams = use(params);
-  const { user, addReservation } = useAuth();
+  const { user, apiToken, isAuthenticated, addReservation } = useAuth();
 
-  // Initial parameters from URL query param if present
   const initialParty = parseInt(searchParams?.get('partySize') || '2', 10);
   const paramStartDate = searchParams?.get('startDate');
   const paramEndDate = searchParams?.get('endDate');
@@ -80,14 +54,122 @@ export default function BookTourPage({
 
   const defaultTomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
-  // Stepper State (1 to 4)
+  const [pkg, setPkg] = useState<PackageDetail | null>(null);
+  const [pkgLoading, setPkgLoading] = useState(true);
+  const [pkgError, setPkgError] = useState<string | null>(null);
+
+  const [guides, setGuides] = useState<GuideOption[]>([]);
   const [currentStep, setCurrentStep] = useState(1);
 
-  // Step 1 State: Dates & Group
+  // Step 1
   const [startDate, setStartDate] = useState(paramStartDate || defaultTomorrow);
   const [endDate, setEndDate] = useState(paramEndDate || paramStartDate || defaultTomorrow);
   const [selectedTimeSlot, setSelectedTimeSlot] = useState('09:00 AM');
   const [partySize, setPartySize] = useState(initialParty || 2);
+
+  // Step 2
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [genderPreference, setGenderPreference] = useState<'ANY' | 'FEMALE' | 'MALE'>('ANY');
+
+  // Step 3
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
+  const [safetyLayerActive, setSafetyLayerActive] = useState(true);
+
+  // Step 4
+  const [emergencyContact, setEmergencyContact] = useState({
+    name: '',
+    relationship: '',
+    phone: '',
+    email: '',
+  });
+  const [pickupLocation, setPickupLocation] = useState('');
+  const [specialRequests, setSpecialRequests] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoDiscountPkr, setPromoDiscountPkr] = useState(0);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [currency, setCurrency] = useState<'USD' | 'GBP'>(
+    paramCurrency === 'GBP' ? 'GBP' : 'USD',
+  );
+  const [selectedGateway, setSelectedGateway] = useState<'STRIPE' | 'SAFEPAY'>('STRIPE');
+  const [createdBooking, setCreatedBooking] = useState<{
+    id: string;
+    chargedAmount: number;
+    currency: 'USD' | 'GBP';
+  } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  // Load package from live API
+  useEffect(() => {
+    let cancelled = false;
+    setPkgLoading(true);
+    setPkgError(null);
+    fetch(`/api/packages/${encodeURIComponent(resolvedParams.slug)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json?.message || json?.error || 'Package could not be found');
+        }
+        return json;
+      })
+      .then((data: PackageDetail) => {
+        if (cancelled) return;
+        setPkg(data);
+        setPartySize((prev) =>
+          Math.min(data.maxParty || 8, Math.max(data.minParty || 1, prev)),
+        );
+      })
+      .catch((err: any) => {
+        if (!cancelled) setPkgError(err?.message || 'Unable to load tour details');
+      })
+      .finally(() => {
+        if (!cancelled) setPkgLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedParams.slug]);
+
+  // Load live available guides whenever package city, startDate, or gender preference changes
+  useEffect(() => {
+    if (!pkg?.city?.id) return;
+    const qs = new URLSearchParams({ cityId: pkg.city.id });
+    if (startDate) qs.set('date', startDate);
+    if (genderPreference !== 'ANY') qs.set('gender', genderPreference);
+
+    fetch(`/api/guides/available?${qs.toString()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => {
+        const mapped: GuideOption[] = (Array.isArray(list) ? list : []).map((g: any) => ({
+          id: g.id,
+          name: g.name,
+          gender: g.gender,
+          avatarUrl: g.avatarUrl,
+          rating: g.rating || 0,
+          reviewCount: g.reviewCount || 0,
+          specialities: g.specialities || [],
+          languages: g.languages || [],
+          bio: g.bio || '',
+          isVerified: Boolean(g.isVerified),
+        }));
+        setGuides(mapped);
+      })
+      .catch(() => {});
+  }, [pkg?.city?.id, startDate, genderPreference]);
+
+  // Pre-fill emergency contact if present in user profile
+  useEffect(() => {
+    if (user?.emergencyContact && !emergencyContact.name) {
+      setEmergencyContact({
+        name: user.emergencyContact.name || '',
+        relationship: user.emergencyContact.relationship || '',
+        phone: user.emergencyContact.phone || '',
+        email: user.email || '',
+      });
+    }
+  }, [user, emergencyContact.name]);
 
   const calcDays = () => {
     if (!startDate || !endDate) return 1;
@@ -98,188 +180,238 @@ export default function BookTourPage({
   };
   const totalDays = calcDays();
 
-  // Step 2 State: Guide Selection
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
-  const [genderPreference, setGenderPreference] = useState<'ANY' | 'FEMALE' | 'MALE'>('ANY');
+  const packageTitle = pkg?.title || 'Loading Experience...';
+  const cityName = pkg?.city?.name || 'Pakistan';
+  const basePricePkr = pkg?.basePricePkr || 0;
+  const maxParty = pkg?.maxParty || 8;
+  const durationText = pkg?.durationDays
+    ? `${pkg.durationDays} Days`
+    : pkg?.durationHours
+      ? `${pkg.durationHours} Hours`
+      : 'Flexible';
+  const availableAddOns: AddOnOption[] = pkg?.addOns || [];
 
-  // Step 3 State: Add-ons & Universal Safety
-  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
-  const [safetyLayerActive, setSafetyLayerActive] = useState(true);
+  const selectedAddOns = availableAddOns.filter((a) => selectedAddOnIds.includes(a.id));
+  const hasHotelPickup = selectedAddOns.some((a) =>
+    a.name.toLowerCase().includes('pickup'),
+  );
 
-  // Step 4 State: Emergency Contact, Pickup, Promo & Terms
-  const [emergencyContact, setEmergencyContact] = useState({
-    name: '',
-    relationship: '',
-    phone: '',
-    email: '',
-  });
-  const [pickupLocation, setPickupLocation] = useState('');
-  const [specialRequests, setSpecialRequests] = useState('');
-  const [promoCode, setPromoCode] = useState('');
-  const [promoDiscountPkr, setPromoDiscountPkr] = useState(0);
-  const [acceptTerms, setAcceptTerms] = useState(false);
-  const [currency, setCurrency] = useState<'USD' | 'GBP'>(paramCurrency === 'GBP' ? 'GBP' : 'USD');
-  const [loading, setLoading] = useState(false);
-
-  // Package Data (Walled City Heritage Walk default)
-  const packageTitle = 'Walled City Heritage Walk — 2,000 Years of Lahore';
-  const cityName = 'Lahore';
-  const basePricePkr = 500000; // PKR 5,000 in paisa
-  const maxParty = 8;
-  const durationText = '4 Hours';
-
-  // Add-ons dictionary
-  const ADDONS_MAP: Record<string, { name: string; pricePkr: number }> = {
-    addon_pickup: { name: 'Hotel Pickup & Return Transport', pricePkr: 250000 },
-    addon_makeover: { name: 'Traditional Attire & Cultural Styling', pricePkr: 400000 },
-    addon_shopping: { name: 'Curated Artisan Shopping Concierge', pricePkr: 300000 },
-    addon_gift: { name: 'Handcrafted Pakistani Souvenir Gifting Box', pricePkr: 350000 },
-  };
-
-  const selectedAddOns = selectedAddOnIds.map((id) => ({
-    id,
-    name: ADDONS_MAP[id]?.name || id,
-    pricePkr: ADDONS_MAP[id]?.pricePkr || 0,
-  }));
-
-  const hasHotelPickup = selectedAddOnIds.includes('addon_pickup');
-
-  // Financial calculations
   const subtotalPkr =
     basePricePkr * partySize +
     selectedAddOns.reduce((acc, a) => acc + a.pricePkr, 0);
-
   const totalPkr = Math.max(0, subtotalPkr - promoDiscountPkr);
 
-  // Toggle Add-on
   const handleToggleAddOn = (id: string) => {
     setSelectedAddOnIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
-  // Promo Code Validation
-  const handleApplyPromoCode = (code: string) => {
-    setPromoCode(code);
-    if (code === 'DAASTAAN10' || code === 'WELCOME10') {
-      setPromoDiscountPkr(Math.round(subtotalPkr * 0.1)); // 10% off
-    } else if (code === 'EXPLORE500') {
-      setPromoDiscountPkr(50000); // PKR 500 flat off
-    } else {
-      alert('Invalid promo code. Try "DAASTAAN10" for 10% off.');
+  const handleApplyPromoCode = async (codeInput: string) => {
+    const cleaned = codeInput.trim().toUpperCase();
+    setPromoCode(cleaned);
+    setPromoError(null);
+    if (!cleaned) {
       setPromoDiscountPkr(0);
+      setAppliedPromoCode(null);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/promo-codes/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: cleaned,
+          amountPkr: subtotalPkr,
+          tier: pkg?.tier,
+          userId: user?.id,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPromoDiscountPkr(0);
+        setAppliedPromoCode(null);
+        setPromoError(json?.message || 'Promo code is not valid for this booking.');
+        return;
+      }
+      setPromoDiscountPkr(Number(json.discountPkr) || 0);
+      setAppliedPromoCode(json.code || cleaned);
+    } catch {
+      setPromoDiscountPkr(0);
+      setAppliedPromoCode(null);
+      setPromoError('Unable to validate promo code right now.');
     }
   };
 
-  // Step Progression Validator
   const handleNextStep = () => {
-    if (currentStep === 1) {
-      if (!startDate || !endDate) {
-        alert('Please choose tour start and end dates.');
-        return;
-      }
+    if (currentStep === 1 && (!startDate || !endDate)) {
+      setSubmitError('Please choose tour start and end dates.');
+      return;
     }
-    if (currentStep === 3) {
-      // Nothing strictly blocking
-    }
+    setSubmitError(null);
     setCurrentStep((prev) => Math.min(4, prev + 1));
     window.scrollTo({ top: 120, behavior: 'smooth' });
   };
 
   const handlePrevStep = () => {
+    setSubmitError(null);
     setCurrentStep((prev) => Math.max(1, prev - 1));
     window.scrollTo({ top: 120, behavior: 'smooth' });
   };
 
-  // Complete Booking
   const handleCompleteBooking = async () => {
+    if (!pkg) return;
+    setSubmitError(null);
+
     if (safetyLayerActive && (!emergencyContact.name || !emergencyContact.phone)) {
-      alert('Please fill out your Emergency Contact name and phone number for Universal Safety.');
+      setSubmitError(
+        'Please fill out your Emergency Contact name and phone number for Universal Safety.',
+      );
       return;
     }
     if (hasHotelPickup && !pickupLocation.trim()) {
-      alert('Please provide your hotel pickup address.');
+      setSubmitError('Please provide your hotel pickup address.');
       return;
     }
     if (!acceptTerms) {
-      alert('Please accept the Terms of Service to complete your booking.');
+      setSubmitError('Please accept the Terms of Service to complete your booking.');
+      return;
+    }
+    if (!isAuthenticated || !apiToken) {
+      router.push(`/login?redirect=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`);
       return;
     }
 
     setLoading(true);
-
-    const bookingId = `BK-${Math.floor(1090 + Math.random() * 800)}`;
-    const customerName = user?.name || emergencyContact.name || 'Valued Traveller';
-    const customerEmail = user?.email || 'guest@daastaan.com';
-
-    const newBookingPayload = {
-      id: bookingId,
-      customer: customerName,
-      email: customerEmail,
-      packageTitle,
-      city: cityName,
-      date: startDate,
-      partySize,
-      guide: guideDisplayName,
-      status: 'CONFIRMED',
-      totalPkr,
-      gateway: `STRIPE (${currency})`,
-      safetyActive: safetyLayerActive,
-    };
-
     try {
-      await fetch('/api/bookings', {
+      const bookingRes = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newBookingPayload),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiToken}`,
+        },
+        body: JSON.stringify({
+          packageId: pkg.id,
+          guideId: selectedGuideId || undefined,
+          startDate,
+          endDate,
+          partySize,
+          addOnIds: selectedAddOnIds,
+          promoCode: appliedPromoCode || undefined,
+          currency: selectedGateway === 'SAFEPAY' ? 'PKR' : currency,
+          gateway: selectedGateway,
+          safetyLayerOn: safetyLayerActive,
+          pickupLocation: pickupLocation.trim() || undefined,
+          specialRequests: specialRequests.trim() || undefined,
+        }),
       });
 
-      // Also persist to customer's own upcoming reservations in auth state
+      const booking = await bookingRes.json().catch(() => ({}));
+      if (!bookingRes.ok) {
+        throw new Error(booking?.message || booking?.error || 'Could not create booking');
+      }
+
       addReservation({
-        id: `res-${Date.now()}`,
-        bookingReference: `DEP-${cityName.slice(0, 3).toUpperCase()}-${Math.floor(10000 + Math.random() * 90000)}`,
+        id: booking.id,
+        bookingReference: booking.id,
         packageSlug: resolvedParams.slug,
-        packageTitle,
-        tier: 'SIGNATURE',
-        image: '/images/packages/lahore/shaam-e-mughal.jpg',
+        packageTitle: booking.package?.title || pkg.title,
+        tier: pkg.tier,
+        image: pkg.images?.[0] || '/images/packages/lahore/shaam-e-mughal.jpg',
         city: cityName,
         startDate,
         endDate,
         partySize,
-        totalPricePkr: totalPkr,
+        totalPricePkr: booking.totalPkr ?? totalPkr,
         currency,
-        status: 'CONFIRMED',
+        status: 'PENDING',
         guide: {
-          name: guideDisplayName,
+          name: booking.guide?.name || guideDisplayName,
           avatarUrl:
-            assignedGuideObj?.avatarUrl ||
+            booking.guide?.avatarUrl ||
             'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=300&auto=format&fit=crop',
-          phone: '+92 300 8492551',
-          languages: ['English', 'Urdu'],
-          rating: 4.9,
+          phone: booking.guide?.whatsappNumber || '+92 300 0000000',
+          languages: booking.guide?.languages || ['English', 'Urdu'],
+          rating: booking.guide?.rating || 4.9,
         },
-        meetingPoint: pickupLocation || 'Designated Assembly Point, City Center',
-        safetyTrackingToken: `token_${bookingId.toLowerCase()}`,
+        meetingPoint: pickupLocation || 'Designated Assembly Point',
+        safetyTrackingToken: `token_${booking.id}`,
         hasReviewed: false,
       });
-    } catch (e) {
-      console.warn('Booking sync warning:', e);
+
+      if (selectedGateway === 'SAFEPAY') {
+        const spRes = await fetch('/api/payments/safepay/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bookingId: booking.id }),
+        });
+        const spJson = await spRes.json().catch(() => ({}));
+        if (!spRes.ok || !spJson.checkoutUrl) {
+          throw new Error(
+            spJson?.message || spJson?.error || 'Safepay initialization failed',
+          );
+        }
+        window.location.href = spJson.checkoutUrl;
+        return;
+      }
+
+      // Mount Stripe Checkout form for the newly locked booking
+      setCreatedBooking({
+        id: booking.id,
+        chargedAmount: booking.chargedAmount,
+        currency: booking.currency === 'GBP' ? 'GBP' : 'USD',
+      });
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Reservation creation failed.');
     } finally {
       setLoading(false);
-      router.push(`/booking/${bookingId}/success?city=${cityName}&party=${partySize}`);
     }
   };
 
-  const assignedGuideObj = MOCK_GUIDES.find((g) => g.id === selectedGuideId);
+  const assignedGuideObj = guides.find((g) => g.id === selectedGuideId);
   const guideDisplayName = assignedGuideObj
     ? assignedGuideObj.name
     : 'Best Available Verified Specialist';
+
+  if (pkgLoading) {
+    return (
+      <div className="min-h-screen bg-[#F7F3E9] flex flex-col font-sans">
+        <Header />
+        <main className="flex-1 flex items-center justify-center py-36 text-xs text-gray-500">
+          Loading live experience details &amp; guide availability...
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (pkgError || !pkg) {
+    return (
+      <div className="min-h-screen bg-[#F7F3E9] flex flex-col font-sans">
+        <Header />
+        <main className="flex-1 max-w-xl mx-auto px-4 py-36 text-center space-y-4">
+          <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
+          <h1 className="font-serif text-2xl font-bold text-[#123C2D]">
+            Experience Not Found
+          </h1>
+          <p className="text-xs text-gray-600">{pkgError || 'Requested tour is unavailable.'}</p>
+          <Link
+            href="/explore"
+            className="inline-block px-5 py-2.5 rounded-xl bg-[#123C2D] text-[#FAF6ED] text-xs font-bold"
+          >
+            Browse Experiences
+          </Link>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F7F3E9] flex flex-col font-sans">
       <Header />
 
-      {/* Booking Header & Stepper Indicator */}
       <section className="bg-[#123C2D] text-[#F7F3E9] pt-28 pb-8 px-4 border-b border-[#B99550]/20">
         <div className="max-w-7xl mx-auto space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -294,11 +426,10 @@ export default function BookTourPage({
 
             <span className="text-xs text-gray-300 flex items-center gap-1.5 self-start sm:self-auto">
               <Lock className="w-3.5 h-3.5 text-[#B99550]" />
-              <span>Encrypted Secure Checkout</span>
+              <span>Encrypted Server-Authoritative Checkout</span>
             </span>
           </div>
 
-          {/* Stepper Progress Bar */}
           <div className="grid grid-cols-4 gap-2 pt-2">
             {[
               { num: 1, label: 'Date & Guests' },
@@ -308,7 +439,6 @@ export default function BookTourPage({
             ].map((s) => {
               const isPast = currentStep > s.num;
               const isCurrent = currentStep === s.num;
-
               return (
                 <div key={s.num} className="space-y-1.5">
                   <div
@@ -322,8 +452,8 @@ export default function BookTourPage({
                         isCurrent
                           ? 'bg-[#B99550] text-[#123C2D]'
                           : isPast
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-white/10 text-gray-400'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white/10 text-gray-400'
                       }`}
                     >
                       {isPast ? '✓' : s.num}
@@ -343,10 +473,29 @@ export default function BookTourPage({
         </div>
       </section>
 
-      {/* Main Stepper Body & Live Summary Sidebar */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex-1 w-full">
+        {!isAuthenticated && (
+          <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+            <span>
+              <strong>Sign in required for checkout:</strong> Log in to lock your guide slot and receive your verifiable booking receipt.
+            </span>
+            <Link
+              href={`/login?redirect=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`}
+              className="px-4 py-2 rounded-xl bg-[#123C2D] text-[#FAF6ED] font-bold self-start sm:self-auto"
+            >
+              Sign In to Continue
+            </Link>
+          </div>
+        )}
+
+        {submitError && (
+          <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{submitError}</span>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-          {/* Left 2 Columns: Active Step Content */}
           <div className="lg:col-span-2 space-y-8">
             <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#B99550]/20 shadow-sm min-h-[480px] flex flex-col justify-between">
               <div>
@@ -367,7 +516,7 @@ export default function BookTourPage({
 
                 {currentStep === 2 && (
                   <StepGuideSelect
-                    guides={MOCK_GUIDES}
+                    guides={guides}
                     selectedGuideId={selectedGuideId}
                     onSelectGuide={setSelectedGuideId}
                     genderPreference={genderPreference}
@@ -377,6 +526,7 @@ export default function BookTourPage({
 
                 {currentStep === 3 && (
                   <StepAddonsSafety
+                    addOns={availableAddOns}
                     selectedAddOnIds={selectedAddOnIds}
                     onToggleAddOn={handleToggleAddOn}
                     safetyLayerActive={safetyLayerActive}
@@ -389,7 +539,9 @@ export default function BookTourPage({
                   <StepReviewPayment
                     packageTitle={packageTitle}
                     cityName={cityName}
-                    selectedDate={startDate === endDate ? startDate : `${startDate} to ${endDate}`}
+                    selectedDate={
+                      startDate === endDate ? startDate : `${startDate} to ${endDate}`
+                    }
                     startDate={startDate}
                     endDate={endDate}
                     selectedTimeSlot={selectedTimeSlot}
@@ -407,31 +559,34 @@ export default function BookTourPage({
                     promoCode={promoCode}
                     onApplyPromoCode={handleApplyPromoCode}
                     promoDiscountPkr={promoDiscountPkr}
+                    promoError={promoError}
                     hasHotelPickup={hasHotelPickup}
                     acceptTerms={acceptTerms}
                     onToggleAcceptTerms={setAcceptTerms}
                     currency={currency}
                     onChangeCurrency={setCurrency}
+                    selectedGateway={selectedGateway}
+                    onChangeGateway={setSelectedGateway}
                     onCompleteBooking={handleCompleteBooking}
+                    createdBooking={createdBooking}
                     loading={loading}
                   />
                 )}
               </div>
 
-              {/* Navigation Buttons Row */}
               <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-between">
                 {currentStep > 1 ? (
                   <button
                     type="button"
                     onClick={handlePrevStep}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50 transition"
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50 transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Previous Step</span>
                   </button>
                 ) : (
                   <Link
-                    href={`/package/${resolvedParams.slug}`}
+                    href={`/packages/${resolvedParams.slug}`}
                     className="text-xs font-semibold text-gray-500 hover:text-[#123C2D]"
                   >
                     ← Return to Tour Details
@@ -442,7 +597,7 @@ export default function BookTourPage({
                   <button
                     type="button"
                     onClick={handleNextStep}
-                    className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#123C2D] hover:bg-[#1a5540] text-[#F7F3E9] text-xs font-bold shadow-md transition"
+                    className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#123C2D] hover:bg-[#1a5540] text-[#F7F3E9] text-xs font-bold shadow-md transition cursor-pointer"
                   >
                     <span>Continue to Step {currentStep + 1}</span>
                     <ArrowRight className="w-3.5 h-3.5 text-[#B99550]" />
@@ -452,17 +607,15 @@ export default function BookTourPage({
             </div>
           </div>
 
-          {/* Right Column: Live Booking Summary Sidebar (Persistent across all steps) */}
           <div className="lg:col-span-1">
             <div className="sticky top-24 bg-white rounded-2xl p-6 border-2 border-[#B99550]/40 shadow-xl space-y-6">
               <h3 className="font-serif text-lg font-bold text-[#123C2D] pb-3 border-b border-gray-100 flex items-center justify-between">
                 <span>Trip Summary</span>
                 <span className="text-xs bg-[#B99550]/20 text-[#123C2D] px-2.5 py-0.5 rounded-full font-sans font-bold">
-                  📍 {cityName}
+                  {cityName}
                 </span>
               </h3>
 
-              {/* Itinerary Highlights */}
               <div className="space-y-2.5 text-xs text-gray-700">
                 <div className="flex items-center justify-between">
                   <span className="text-gray-500 flex items-center gap-1.5">
@@ -480,16 +633,8 @@ export default function BookTourPage({
                     <span>Duration:</span>
                   </span>
                   <span className="font-bold text-[#123C2D]">
-                    {totalDays === 1 ? '1 Day (Single Day)' : `${totalDays} Days Multi-Day`}
+                    {totalDays === 1 ? durationText : `${totalDays} Days`}
                   </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-gray-500 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#B99550]" />
-                    <span>Departure Time:</span>
-                  </span>
-                  <span className="font-bold text-[#123C2D]">{selectedTimeSlot}</span>
                 </div>
 
                 <div className="flex items-center justify-between">
@@ -513,7 +658,6 @@ export default function BookTourPage({
                 </div>
               </div>
 
-              {/* Selected Add-ons Summary */}
               {selectedAddOns.length > 0 && (
                 <div className="pt-3 border-t border-gray-100 space-y-1.5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
@@ -533,7 +677,6 @@ export default function BookTourPage({
                 </div>
               )}
 
-              {/* Price Breakdown */}
               <div className="pt-4 border-t border-gray-100 space-y-2 text-xs">
                 <div className="flex justify-between text-gray-600">
                   <span>
@@ -548,9 +691,10 @@ export default function BookTourPage({
                   <div className="flex justify-between text-gray-600">
                     <span>Add-ons Total</span>
                     <span className="font-semibold text-gray-900">
-                      +{formatPrice(
+                      +
+                      {formatPrice(
                         selectedAddOns.reduce((acc, a) => acc + a.pricePkr, 0),
-                        currency
+                        currency,
                       )}
                     </span>
                   </div>
@@ -558,7 +702,7 @@ export default function BookTourPage({
 
                 {promoDiscountPkr > 0 && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>Promo Discount</span>
+                    <span>Promo ({appliedPromoCode})</span>
                     <span>-{formatPrice(promoDiscountPkr, currency)}</span>
                   </div>
                 )}
@@ -571,7 +715,6 @@ export default function BookTourPage({
                 </div>
               </div>
 
-              {/* Universal Safety Active Flag */}
               <div
                 className={`p-3 rounded-xl border flex items-center gap-2 text-xs ${
                   safetyLayerActive
@@ -599,4 +742,3 @@ export default function BookTourPage({
     </div>
   );
 }
-

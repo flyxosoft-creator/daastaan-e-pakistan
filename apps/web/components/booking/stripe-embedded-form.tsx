@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { getConvertedAmount } from '@/lib/currency';
 
 interface StripeEmbeddedFormProps {
-  totalAmountPaisa: number;
+  bookingId: string;
+  amountMinorUnits: number;
   currency: 'USD' | 'GBP';
   packageTitle: string;
   partySize: number;
@@ -34,7 +34,8 @@ const appearance = {
 };
 
 export function StripeEmbeddedForm({
-  totalAmountPaisa,
+  bookingId,
+  amountMinorUnits,
   currency,
   packageTitle,
   partySize,
@@ -44,16 +45,18 @@ export function StripeEmbeddedForm({
   const mountedRef = useRef(false);
 
   useEffect(() => {
-    if (mountedRef.current) return;
+    if (mountedRef.current || !bookingId) return;
     mountedRef.current = true;
 
     async function initCheckout() {
       try {
-        const publishableKey =
-          process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ||
-          'pk_test_51UZu73KPggU2D3Z1IL1s4EY9YxPaKMLJtMcUcwMvpw3TeuGq1cHIh9u3It4XVh3sJIYSNzYm7CN40rU8WXhf6ccg00q8ACzwYD';
+        const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+        if (!publishableKey) {
+          throw new Error(
+            'Stripe publishable key (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) is not configured.',
+          );
+        }
 
-        // Ensure Stripe.js (dahlia) is injected and loaded
         if (!window.Stripe) {
           await new Promise<void>((resolve, reject) => {
             const existingScript = document.querySelector(
@@ -73,7 +76,8 @@ export function StripeEmbeddedForm({
               script.src = 'https://js.stripe.com/dahlia/stripe.js';
               script.async = true;
               script.onload = () => resolve();
-              script.onerror = () => reject(new Error('Failed to load Stripe.js from js.stripe.com'));
+              script.onerror = () =>
+                reject(new Error('Failed to load Stripe.js from js.stripe.com'));
               document.head.appendChild(script);
             }
           });
@@ -85,31 +89,30 @@ export function StripeEmbeddedForm({
 
         const stripe = window.Stripe(publishableKey);
 
-        const convertedAmount = getConvertedAmount(totalAmountPaisa, currency);
-
-        const clientSecret = await fetch('/api/create-checkout-session', {
+        const res = await fetch('/api/create-checkout-session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            amount: convertedAmount,
+            bookingId,
+            amountMinorUnits,
             currency: currency.toLowerCase(),
             packageTitle,
             partySize,
           }),
-        })
-          .then(async (res) => {
-            const data = await res.json();
-            if (!res.ok || data.error) {
-              throw new Error(data.error || `HTTP ${res.status} from create-checkout-session`);
-            }
-            return data.client_secret;
-          });
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `HTTP ${res.status} from create-checkout-session`);
+        }
 
-        if (!clientSecret) {
+        if (!data.client_secret) {
           throw new Error('No client_secret returned from server.');
         }
 
-        const checkout = stripe.initCheckoutFormSdk({ clientSecret, appearance });
+        const checkout = stripe.initCheckoutFormSdk({
+          clientSecret: data.client_secret,
+          appearance,
+        });
 
         const form = checkout.createForm({ layout: 'expanded' });
         form.mount('#checkout-form');
@@ -119,29 +122,34 @@ export function StripeEmbeddedForm({
           form.on('confirm', async (event: any) => {
             try {
               setErrorMessage(null);
-              const result = await loadActionsResult.actions.confirm({ formConfirmEvent: event });
+              const result = await loadActionsResult.actions.confirm({
+                formConfirmEvent: event,
+              });
               if (result?.error) {
-                setErrorMessage(result.error.message || 'Payment confirmation failed. Please check your payment details.');
+                setErrorMessage(
+                  result.error.message ||
+                    'Payment confirmation failed. Please check your payment details.',
+                );
               } else if (result?.type === 'success' || !result?.error) {
-                window.location.href = '/booking/BK-1090/success?payment_success=true';
+                window.location.href = `/booking/${encodeURIComponent(bookingId)}/success?payment_success=true`;
               }
             } catch (error: any) {
-              console.error('Payment confirmation error:', error);
-              setErrorMessage(error?.message || 'Payment failed. Please verify your card details.');
+              setErrorMessage(
+                error?.message || 'Payment failed. Please verify your card details.',
+              );
             }
           });
         }
 
         setLoading(false);
       } catch (err: any) {
-        console.error('Failed to initialize Stripe embedded form:', err);
         setErrorMessage(err?.message || 'Failed to initialize payment form');
         setLoading(false);
       }
     }
 
     initCheckout();
-  }, [totalAmountPaisa, currency, packageTitle, partySize]);
+  }, [bookingId, amountMinorUnits, currency, packageTitle, partySize]);
 
   return (
     <div className="space-y-4">
@@ -157,7 +165,6 @@ export function StripeEmbeddedForm({
         </div>
       )}
 
-      {/* Container element where the form renders */}
       <div id="checkout-form" className="min-h-[200px]" />
     </div>
   );

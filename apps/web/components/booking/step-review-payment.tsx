@@ -1,66 +1,65 @@
 'use client';
 
 import React, { useState } from 'react';
-import { StripeEmbeddedForm } from './stripe-embedded-form';
 import {
-  CreditCard,
-  ShieldCheck,
-  Tag,
   Check,
-  AlertCircle,
+  ShieldCheck,
+  CreditCard,
+  Tag,
   MapPin,
   PhoneCall,
-  User,
-  Heart,
   ArrowRight,
   Lock,
 } from 'lucide-react';
 import { formatPrice } from '@/lib/currency';
-
-interface EmergencyContactData {
-  name: string;
-  relationship: string;
-  phone: string;
-  email: string;
-}
+import { StripeEmbeddedForm } from '@/components/booking/stripe-embedded-form';
 
 interface StepReviewPaymentProps {
   packageTitle: string;
   cityName: string;
   selectedDate: string;
+  startDate: string;
+  endDate: string;
   selectedTimeSlot: string;
   partySize: number;
   guideName: string;
   basePricePkr: number;
-  selectedAddOns: Array<{ id: string; name: string; pricePkr: number }>;
+  selectedAddOns: { id: string; name: string; pricePkr: number }[];
   safetyLayerActive: boolean;
-  emergencyContact: EmergencyContactData;
-  onChangeEmergencyContact: (contact: EmergencyContactData) => void;
+  emergencyContact: {
+    name: string;
+    relationship: string;
+    phone: string;
+    email: string;
+  };
+  onChangeEmergencyContact: (contact: any) => void;
   pickupLocation: string;
-  onChangePickupLocation: (location: string) => void;
+  onChangePickupLocation: (val: string) => void;
   specialRequests: string;
-  onChangeSpecialRequests: (req: string) => void;
+  onChangeSpecialRequests: (val: string) => void;
   promoCode: string;
-  onApplyPromoCode: (code: string) => void;
+  onApplyPromoCode: (code: string) => Promise<void>;
   promoDiscountPkr: number;
+  promoError?: string | null;
   hasHotelPickup: boolean;
   acceptTerms: boolean;
-  onToggleAcceptTerms: (accept: boolean) => void;
+  onToggleAcceptTerms: (accepted: boolean) => void;
   currency: 'USD' | 'GBP';
   onChangeCurrency: (curr: 'USD' | 'GBP') => void;
-  startDate?: string;
-  endDate?: string;
-  onCompleteBooking: () => void;
+  selectedGateway: 'STRIPE' | 'SAFEPAY';
+  onChangeGateway: (gw: 'STRIPE' | 'SAFEPAY') => void;
+  onCompleteBooking: () => Promise<void>;
+  createdBooking: {
+    id: string;
+    chargedAmount: number;
+    currency: 'USD' | 'GBP';
+  } | null;
   loading: boolean;
 }
 
 export function StepReviewPayment({
   packageTitle,
-  cityName,
-  selectedDate,
-  selectedTimeSlot,
   partySize,
-  guideName,
   basePricePkr,
   selectedAddOns,
   safetyLayerActive,
@@ -73,16 +72,20 @@ export function StepReviewPayment({
   promoCode,
   onApplyPromoCode,
   promoDiscountPkr,
+  promoError,
   hasHotelPickup,
   acceptTerms,
   onToggleAcceptTerms,
   currency,
   onChangeCurrency,
+  selectedGateway,
+  onChangeGateway,
   onCompleteBooking,
+  createdBooking,
   loading,
 }: StepReviewPaymentProps) {
   const [promoInput, setPromoInput] = useState(promoCode);
-  const [selectedGateway, setSelectedGateway] = useState<'SAFEPAY' | 'STRIPE'>('STRIPE');
+  const [promoLoading, setPromoLoading] = useState(false);
 
   const subtotalPkr =
     basePricePkr * partySize +
@@ -90,18 +93,26 @@ export function StepReviewPayment({
 
   const totalPkr = Math.max(0, subtotalPkr - promoDiscountPkr);
 
+  const handlePromoClick = async () => {
+    setPromoLoading(true);
+    try {
+      await onApplyPromoCode(promoInput);
+    } finally {
+      setPromoLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-8">
       <div>
         <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#123C2D]">
-          Step 4: Review, Details & Secure Payment
+          Step 4: Review, Details &amp; Secure Payment
         </h2>
         <p className="text-xs sm:text-sm text-gray-500 mt-1">
-          Review your reservation breakdown, provide safety contact details, and complete payment.
+          Verify emergency contacts, apply promo codes, and create your confirmed reservation.
         </p>
       </div>
 
-      {/* Emergency Contact Inline Form (FR-072 - Required when Safety Layer active) */}
       {safetyLayerActive && (
         <div className="bg-white rounded-2xl p-6 border-2 border-[#B99550]/30 shadow-sm space-y-4">
           <div className="flex items-center gap-2">
@@ -140,7 +151,10 @@ export function StepReviewPayment({
                 required
                 value={emergencyContact.relationship}
                 onChange={(e) =>
-                  onChangeEmergencyContact({ ...emergencyContact, relationship: e.target.value })
+                  onChangeEmergencyContact({
+                    ...emergencyContact,
+                    relationship: e.target.value,
+                  })
                 }
                 placeholder="e.g. Spouse, Sibling, Friend"
                 className="mt-1 w-full text-xs border border-gray-300 rounded-lg p-2.5 focus:outline-none focus:border-[#B99550]"
@@ -182,12 +196,11 @@ export function StepReviewPayment({
         </div>
       )}
 
-      {/* Hotel Pickup Location (FR-073 - Required if Hotel Pickup selected) */}
       {hasHotelPickup && (
         <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm space-y-3">
           <label className="block text-xs font-bold uppercase tracking-wider text-[#123C2D] flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-[#B99550]" />
-            <span>Hotel Pickup & Drop-Off Address *</span>
+            <span>Hotel Pickup &amp; Drop-Off Address *</span>
           </label>
           <input
             type="text"
@@ -200,7 +213,6 @@ export function StepReviewPayment({
         </div>
       )}
 
-      {/* Special Dietary / Travel Requests (FR-074) */}
       <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm space-y-2">
         <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
           Special Requests or Dietary Requirements (Optional)
@@ -210,45 +222,45 @@ export function StepReviewPayment({
           maxLength={500}
           value={specialRequests}
           onChange={(e) => onChangeSpecialRequests(e.target.value)}
-          placeholder="Mention dietary preferences (e.g. vegetarian, halal only), mobility needs, or anniversary/birthday requests..."
+          placeholder="Mention dietary preferences, mobility needs, or special notes..."
           className="w-full text-xs border border-gray-300 rounded-lg p-2.5 focus:outline-none focus:border-[#B99550]"
         />
-        <div className="text-[10px] text-gray-400 text-right">
-          {specialRequests.length}/500
-        </div>
+        <div className="text-[10px] text-gray-400 text-right">{specialRequests.length}/500</div>
       </div>
 
-      {/* Promo Code Input (FR-075) */}
+      {/* Live Server-Validated Promo Code Input */}
       <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm space-y-3">
         <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
           <Tag className="w-3.5 h-3.5 text-[#B99550]" />
-          <span>Have a Promo or Referral Code?</span>
+          <span>Have a Promo Code?</span>
         </label>
         <div className="flex gap-2">
           <input
             type="text"
             value={promoInput}
             onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-            placeholder="e.g. DAASTAAN10"
+            placeholder="Enter campaign promo code"
             className="w-full text-xs border border-gray-300 rounded-lg px-3 py-2 uppercase font-mono tracking-wider focus:outline-none focus:border-[#B99550]"
           />
           <button
             type="button"
-            onClick={() => onApplyPromoCode(promoInput)}
-            className="px-4 py-2 bg-[#123C2D] text-white text-xs font-bold rounded-lg hover:bg-[#1a5540] transition whitespace-nowrap"
+            disabled={promoLoading}
+            onClick={handlePromoClick}
+            className="px-4 py-2 bg-[#123C2D] text-white text-xs font-bold rounded-lg hover:bg-[#1a5540] transition whitespace-nowrap cursor-pointer disabled:opacity-60"
           >
-            Apply Code
+            {promoLoading ? 'Checking...' : 'Apply Code'}
           </button>
         </div>
-        {promoDiscountPkr > 0 && (
+        {promoError && <p className="text-xs text-red-600 font-semibold">{promoError}</p>}
+        {promoDiscountPkr > 0 && !promoError && (
           <div className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
             <Check className="w-3.5 h-3.5" />
-            <span>Code applied: Saved {formatPrice(promoDiscountPkr, currency)}!</span>
+            <span>Code verified: Saved {formatPrice(promoDiscountPkr, currency)}!</span>
           </div>
         )}
       </div>
 
-      {/* Payment Gateway Routing Selection (FR-081 & FR-082) */}
+      {/* Gateway & Currency */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <label className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
@@ -256,7 +268,6 @@ export function StepReviewPayment({
             <span>Select Payment Method</span>
           </label>
 
-          {/* Currency Switcher (USD and GBP ONLY) */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-gray-500 font-semibold">Currency:</span>
             <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50">
@@ -287,9 +298,8 @@ export function StepReviewPayment({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Safepay for Local PKR */}
           <div
-            onClick={() => setSelectedGateway('SAFEPAY')}
+            onClick={() => onChangeGateway('SAFEPAY')}
             className={`p-5 rounded-2xl border-2 cursor-pointer transition-all ${
               selectedGateway === 'SAFEPAY'
                 ? 'border-[#123C2D] bg-[#123C2D]/5 shadow-md'
@@ -298,7 +308,7 @@ export function StepReviewPayment({
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-xs text-[#123C2D]">
-                Safepay (Pakistan Local)
+                Safepay (Pakistan Local PKR)
               </span>
               <div
                 className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
@@ -311,13 +321,12 @@ export function StepReviewPayment({
               </div>
             </div>
             <p className="text-[11px] text-gray-500 mt-1 leading-snug">
-              JazzCash, Easypaisa, Pakistani Visa/Mastercard Debit/Credit & 1Link transfer.
+              JazzCash, Easypaisa, Pakistani Visa/Mastercard &amp; 1Link transfer.
             </p>
           </div>
 
-          {/* Stripe for International Cards */}
           <div
-            onClick={() => setSelectedGateway('STRIPE')}
+            onClick={() => onChangeGateway('STRIPE')}
             className={`p-5 rounded-2xl border-2 cursor-pointer transition-all ${
               selectedGateway === 'STRIPE'
                 ? 'border-[#123C2D] bg-[#123C2D]/5 shadow-md'
@@ -339,29 +348,31 @@ export function StepReviewPayment({
               </div>
             </div>
             <p className="text-[11px] text-gray-500 mt-1 leading-snug">
-              Instant 3D-Secure checkout in USD/GBP for overseas visitors & diaspora travellers.
+              Instant 3D-Secure checkout in USD/GBP for overseas visitors.
             </p>
           </div>
         </div>
 
-        {/* Stripe Elements / Embedded Form Container */}
-        {selectedGateway === 'STRIPE' && (
+        {/* Embedded Stripe Checkout renders once server-authoritative booking & 15-min slot hold are created */}
+        {selectedGateway === 'STRIPE' && createdBooking && (
           <div className="p-5 rounded-2xl bg-white border border-[#B99550]/40 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
               <span className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-[#B99550]" />
-                <span>Secure Stripe Checkout (Dahlia SDK)</span>
+                <span>
+                  Secure Stripe Checkout (Reservation #{createdBooking.id.slice(0, 10)})
+                </span>
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                Stripe 3D-Secure
+                15-Min Slot Hold Active
               </span>
             </div>
 
-            {/* Embedded Form Component (Synchronized with exact trip total & currency) */}
             <StripeEmbeddedForm
-              key={`${currency}-${totalPkr}-${partySize}`}
-              totalAmountPaisa={totalPkr}
-              currency={currency}
+              key={createdBooking.id}
+              bookingId={createdBooking.id}
+              amountMinorUnits={createdBooking.chargedAmount}
+              currency={createdBooking.currency}
               packageTitle={packageTitle}
               partySize={partySize}
             />
@@ -369,7 +380,7 @@ export function StepReviewPayment({
         )}
       </div>
 
-      {/* Mandatory Terms & Conditions (FR-076) */}
+      {/* Terms */}
       <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-2">
         <label className="flex items-start gap-2.5 cursor-pointer">
           <input
@@ -385,38 +396,28 @@ export function StepReviewPayment({
         </label>
       </div>
 
-      {/* Final Submit Button */}
-      {selectedGateway === 'SAFEPAY' ? (
+      {!createdBooking && (
         <button
           type="button"
           disabled={loading || !acceptTerms}
           onClick={onCompleteBooking}
-          className="w-full py-4 px-6 bg-[#B99550] hover:bg-[#c9a65f] text-[#123C2D] font-bold text-base rounded-2xl flex items-center justify-center gap-2 shadow-xl hover:shadow-2xl transition-all disabled:opacity-50"
+          className="w-full py-4 px-6 bg-[#B99550] hover:bg-[#c9a65f] text-[#123C2D] font-bold text-base rounded-2xl flex items-center justify-center gap-2 shadow-xl hover:shadow-2xl transition-all disabled:opacity-50 cursor-pointer"
         >
           <span>
             {loading
-              ? 'Processing Secure Reservation...'
-              : `Confirm & Pay via Safepay (${formatPrice(totalPkr, currency)})`}
+              ? 'Locking Guide Slot & Creating Reservation...'
+              : selectedGateway === 'SAFEPAY'
+                ? `Lock Slot & Pay via Safepay (${formatPrice(totalPkr, currency)})`
+                : `Lock Slot & Proceed to Stripe Card Checkout (${formatPrice(totalPkr, currency)})`}
           </span>
           <ArrowRight className="w-5 h-5" />
         </button>
-      ) : (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-1">
-          <div className="text-xs font-bold text-emerald-900 flex items-center justify-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-700" />
-            <span>Complete Card Checkout via Stripe Form Above ↑</span>
-          </div>
-          <p className="text-[11px] text-emerald-800">
-            Submit your payment directly inside the secure 256-bit encrypted Stripe container above.
-          </p>
-        </div>
       )}
 
       <div className="text-center text-xs text-gray-500 flex items-center justify-center gap-2">
         <ShieldCheck className="w-4 h-4 text-emerald-600" />
-        <span>SSL 256-bit encrypted checkout • Zero deposit fee</span>
+        <span>Server-verified pricing &amp; 15-minute atomic slot hold</span>
       </div>
     </div>
   );
 }
-
