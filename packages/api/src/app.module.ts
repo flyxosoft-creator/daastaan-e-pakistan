@@ -51,17 +51,21 @@ import { AppController } from './app.controller'
     // ─── Scheduled Jobs ──────────────────────────────────────────────────
     ScheduleModule.forRoot(),
 
-    // ─── Bull Queues (Email, SMS, Webhooks) ──────────────────────────────
-    BullModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        redis: {
-          host: config.get<string>('REDIS_HOST', 'localhost'),
-          port: config.get<number>('REDIS_PORT', 6379),
-          password: config.get<string>('REDIS_PASSWORD'),
-        },
-      }),
-    }),
+    // ─── Bull Queues (Enabled only when REDIS_HOST is configured) ─────────
+    ...(process.env.REDIS_HOST
+      ? [
+          BullModule.forRootAsync({
+            inject: [ConfigService],
+            useFactory: (config: ConfigService) => ({
+              redis: {
+                host: config.get<string>('REDIS_HOST'),
+                port: config.get<number>('REDIS_PORT', 6379),
+                password: config.get<string>('REDIS_PASSWORD'),
+              },
+            }),
+          }),
+        ]
+      : []),
 
     // ─── Core ────────────────────────────────────────────────────────────
     PrismaModule,

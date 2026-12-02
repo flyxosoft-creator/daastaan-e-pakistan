@@ -85,6 +85,53 @@ export class SafetyController {
     return this.safetyService.getPublicTrackingByToken(token);
   }
 
+  @Get('guide/trips/:token')
+  @ApiOperation({ summary: 'List assigned trips for guide PWA via signed guide token' })
+  async getGuideTrips(@Param('token') token: string) {
+    return this.safetyService.getGuideTripsByToken(token);
+  }
+
+  @Post('guide/check-in')
+  @ApiOperation({ summary: 'Guide PWA 3-step safety check-in (Trip Start / Pickup / Complete)' })
+  async recordGuideCheckIn(
+    @Body()
+    body: {
+      token: string;
+      bookingId: string;
+      type: CheckInType;
+      dayNumber?: number;
+      lat?: number;
+      lng?: number;
+      notes?: string;
+    },
+  ) {
+    return this.safetyService.submitGuideCheckInByToken(
+      body.token,
+      body.bookingId,
+      body.type,
+      {
+        dayNumber: body.dayNumber,
+        lat: body.lat,
+        lng: body.lng,
+        notes: body.notes,
+      },
+    );
+  }
+
+  @Post('guide/:guideId/access-link')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Generate signed Guide PWA check-in access link (Admin)' })
+  createGuideAccessLink(@Param('guideId') guideId: string) {
+    const token = this.safetyService.generateGuideAccessToken(guideId);
+    const webUrl = process.env.WEB_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
+    return {
+      guideId,
+      token,
+      url: `${webUrl}/guide?token=${encodeURIComponent(token)}`,
+    };
+  }
+
   @Get('trip/:bookingId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

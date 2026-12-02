@@ -2,7 +2,9 @@ import type { MetadataRoute } from 'next';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl =
-    process.env.NEXT_PUBLIC_WEB_URL || 'https://daastaan-e-pakistan.vercel.app';
+    process.env.NEXT_PUBLIC_WEB_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    'https://daastaan-e-pakistan.vercel.app';
   const apiBase =
     process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || '';
 
@@ -10,7 +12,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '',
     '/explore',
     '/activities',
-    '/experiences',
+    '/blog',
+    '/travel-guide',
+    '/story',
+    '/vision',
     '/safety-guide',
     '/about',
     '/contact',
@@ -28,9 +33,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   if (apiBase) {
     try {
-      const [citiesRes, pkgsRes] = await Promise.all([
+      const [citiesRes, pkgsRes, blogRes] = await Promise.all([
         fetch(`${apiBase}/cities`, { next: { revalidate: 3600 } }),
         fetch(`${apiBase}/packages?limit=100`, { next: { revalidate: 3600 } }),
+        fetch(`${apiBase}/content/blog`, { next: { revalidate: 3600 } }),
       ]);
 
       if (citiesRes.ok) {
@@ -51,7 +57,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
       if (pkgsRes.ok) {
         const pkgs = await pkgsRes.json().catch(() => ({}));
-        const items = Array.isArray(pkgs?.items) ? pkgs.items : [];
+        const items = Array.isArray(pkgs?.packages)
+          ? pkgs.packages
+          : Array.isArray(pkgs?.items)
+            ? pkgs.items
+            : [];
         for (const p of items) {
           if (p?.slug) {
             entries.push({
@@ -60,6 +70,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
               changeFrequency: 'weekly',
               priority: 0.9,
             });
+          }
+        }
+      }
+
+      if (blogRes.ok) {
+        const posts = await blogRes.json().catch(() => []);
+        if (Array.isArray(posts)) {
+          for (const post of posts) {
+            if (post?.slug) {
+              entries.push({
+                url: `${baseUrl}/blog/${post.slug}`,
+                lastModified: post.publishedAt ? new Date(post.publishedAt) : new Date(),
+                changeFrequency: 'monthly',
+                priority: 0.75,
+              });
+            }
           }
         }
       }

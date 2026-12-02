@@ -96,10 +96,36 @@ export class SentryExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const response = exception.getResponse();
+      const rawMessage =
+        typeof response === 'string'
+          ? response
+          : (response as any)?.message || exception.message || 'Request failed';
+      const fields =
+        typeof response === 'object' && Array.isArray((response as any)?.message)
+          ? (response as any).message
+          : undefined;
+      const normalizedMessage = Array.isArray(rawMessage)
+        ? rawMessage.join('; ')
+        : String(rawMessage);
+      const code = `HTTP_${status}`;
+
       res.status(status).json(
         typeof response === 'string'
-          ? { statusCode: status, message: response }
-          : response,
+          ? {
+              statusCode: status,
+              message: normalizedMessage,
+              error: { code, message: normalizedMessage },
+            }
+          : {
+              ...((typeof response === 'object' && response) || {}),
+              statusCode: status,
+              message: normalizedMessage,
+              error: {
+                code: (response as any)?.errorCode || code,
+                message: normalizedMessage,
+                ...(fields ? { fields } : {}),
+              },
+            },
       );
       return;
     }
@@ -107,6 +133,10 @@ export class SentryExceptionFilter implements ExceptionFilter {
     res.status(status).json({
       statusCode: status,
       message: 'Internal server error',
+      error: {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal server error',
+      },
       timestamp: new Date().toISOString(),
     });
   }

@@ -3,6 +3,7 @@ import './globals.css';
 import { Providers } from './providers';
 import { Toaster } from 'sonner';
 import { BrandLoader } from '@/components/ui/brand-loader';
+import { AnalyticsScript } from '@/components/analytics-script';
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? 'https://daastaanepakistan.com'),
@@ -83,6 +84,7 @@ export default function RootLayout({
         <Providers>
           <BrandLoader />
           {children}
+          <AnalyticsScript />
           <Toaster
             position="top-right"
             toastOptions={{

@@ -5,15 +5,16 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Header } from '@/components/layout/header';
 import { Footer } from '@/components/layout/footer';
+import { PwaInstallBanner } from '@/components/pwa-install-banner';
 import { useAuth } from '@/lib/auth-context';
 import {
   CheckCircle2,
   Calendar,
   ShieldCheck,
   MessageCircle,
-  Smartphone,
   Printer,
   FileText,
+  Download,
   X,
   BadgeCheck,
   Clock,
@@ -52,7 +53,34 @@ export default function BookingSuccessPage({
         if (!cancelled) setLoading(false);
       });
 
-    return () => {
+    const handleDownloadPdfReceipt = async () => {
+    if (!apiToken) {
+      setShowInvoiceModal(true);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(resolvedParams.id)}/receipt`, {
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      if (!res.ok) {
+        setShowInvoiceModal(true);
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Daastaan-Receipt-${resolvedParams.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setShowInvoiceModal(true);
+    }
+  };
+
+  return () => {
       cancelled = true;
     };
   }, [resolvedParams.id, apiToken]);
@@ -100,6 +128,33 @@ END:VCALENDAR`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handleDownloadPdfReceipt = async () => {
+    if (!apiToken) {
+      setShowInvoiceModal(true);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(resolvedParams.id)}/receipt`, {
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      if (!res.ok) {
+        setShowInvoiceModal(true);
+        return;
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Daastaan-Receipt-${resolvedParams.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setShowInvoiceModal(true);
+    }
   };
 
   return (
@@ -150,6 +205,15 @@ END:VCALENDAR`;
 
             <button
               type="button"
+              onClick={handleDownloadPdfReceipt}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#123C2D]/30 bg-[#FAF6ED] text-[#123C2D] text-xs font-bold hover:bg-[#F2EAD9] transition cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-[#B99550]" />
+              <span>Download PDF Receipt</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleDownloadCalendar}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
             >
@@ -194,7 +258,7 @@ END:VCALENDAR`;
               <span>Launch Live Trip &amp; Safety Tracker</span>
             </Link>
             <Link
-              href="/my-bookings"
+              href="/dashboard"
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
             >
               View My Reservations
@@ -202,28 +266,7 @@ END:VCALENDAR`;
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3 text-left">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 flex items-center justify-center shrink-0">
-              <Smartphone className="w-5 h-5 text-[#B99550]" />
-            </div>
-            <div>
-              <h4 className="font-bold text-xs sm:text-sm text-[#123C2D]">
-                Install Daastaan to Your Phone Home-Screen
-              </h4>
-              <p className="text-xs text-gray-500">
-                Access offline tour itineraries &amp; one-touch SOS assistance on trip day.
-              </p>
-            </div>
-          </div>
-
-          <Link
-            href="/explore"
-            className="px-5 py-2.5 rounded-xl bg-[#123C2D] text-white text-xs font-bold hover:bg-[#1a5540] transition whitespace-nowrap shrink-0"
-          >
-            Explore More Tours
-          </Link>
-        </div>
+        <PwaInstallBanner />
       </main>
 
       {showInvoiceModal && (

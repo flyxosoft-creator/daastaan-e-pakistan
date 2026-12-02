@@ -6,6 +6,7 @@ import { Mail, ArrowRight, Shield, Heart, MapPin, Phone, Instagram, Facebook, Tw
 
 export function Footer() {
   const [email, setEmail] = useState('');
+  const [gdprConsent, setGdprConsent] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [subscribeError, setSubscribeError] = useState<string | null>(null);
@@ -15,13 +16,17 @@ export function Footer() {
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim()) return;
+    if (!gdprConsent) {
+      setSubscribeError('Please confirm consent to receive email updates.');
+      return;
+    }
     setSubscribing(true);
     setSubscribeError(null);
     try {
       const res = await fetch('/api/newsletter/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), gdprConsent: true }),
+        body: JSON.stringify({ email: email.trim(), gdprConsent }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -194,13 +199,33 @@ export function Footer() {
             <ul className="space-y-2.5 text-sm text-white/55">
               <li>
                 <Link href="/about" className="hover:text-[#D4AF6E] transition-colors font-medium">
-                  About Us & Story
+                  About Us
+                </Link>
+              </li>
+              <li>
+                <Link href="/story" className="hover:text-[#D4AF6E] transition-colors font-medium">
+                  Founder&apos;s Story
+                </Link>
+              </li>
+              <li>
+                <Link href="/vision" className="hover:text-[#D4AF6E] transition-colors font-medium">
+                  Vision &amp; Mission
+                </Link>
+              </li>
+              <li>
+                <Link href="/blog" className="hover:text-[#D4AF6E] transition-colors font-medium">
+                  Stories &amp; Journal
+                </Link>
+              </li>
+              <li>
+                <Link href="/travel-guide" className="hover:text-[#D4AF6E] transition-colors font-medium">
+                  Pakistan Travel Guide
                 </Link>
               </li>
               <li>
                 <Link href="/safety-guide" className="hover:text-[#D4AF6E] transition-colors font-medium flex items-center gap-1.5">
                   <Shield className="w-3.5 h-3.5 text-[#B99550]" />
-                  Universal Safety & SOS
+                  Universal Safety &amp; SOS
                 </Link>
               </li>
               <li>
@@ -247,6 +272,21 @@ export function Footer() {
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                <label className="flex items-start gap-2 text-[10px] text-white/60 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={gdprConsent}
+                    onChange={(e) => setGdprConsent(e.target.checked)}
+                    className="mt-0.5 rounded border-white/30 bg-white/10 text-[#B99550]"
+                  />
+                  <span>
+                    I consent to receive seasonal travel updates under the{' '}
+                    <Link href="/privacy" className="underline text-[#D4AF6E]">
+                      Privacy Policy
+                    </Link>{' '}
+                    (GDPR compliant).
+                  </span>
+                </label>
                 {subscribeError && (
                   <p className="text-[11px] text-rose-300 font-medium">{subscribeError}</p>
                 )}

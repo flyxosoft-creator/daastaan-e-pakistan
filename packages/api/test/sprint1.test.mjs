@@ -226,19 +226,19 @@ test('AuthService: customer auth, whitespace brute-force guard, Google SSO & Adm
   const authSvc = new AuthService(prisma, {}, makeConfig({}), cryptoSvc, auditSvc, notifSvc);
 
   const signupRes = await authSvc.signup(
-    { name: 'Zoya Khan', email: '  Zoya@Example.com ', password: 'Password123' },
+    { name: 'Zoya Khan', email: '  Zoya@Example.com ', password: 'ZoyaStrong#99' },
     '127.0.0.1',
   );
   assert.equal(signupRes.user.email, 'zoya@example.com');
   assert.equal(signupRes.user.passwordHash, undefined);
 
-  await assert.rejects(() => authSvc.signup({ name: 'Z', email: 'zoya@example.com', password: 'Password123' }), /already exists/);
-  await authSvc.login('zoya@example.com', 'Password123', true);
+  await assert.rejects(() => authSvc.signup({ name: 'Z', email: 'zoya@example.com', password: 'ZoyaStrong#99' }), /already exists/);
+  await authSvc.login('zoya@example.com', 'ZoyaStrong#99', true);
 
   for (let i = 0; i < 5; i++) {
     await assert.rejects(() => authSvc.login('  ZOYA@Example.com  ', 'WrongPass!', false), /Invalid email/);
   }
-  await assert.rejects(() => authSvc.login('zoya@example.com', 'Password123', false), /Account locked/);
+  await assert.rejects(() => authSvc.login('zoya@example.com', 'ZoyaStrong#99', false), /Account locked/);
 
   await authSvc.forgotPassword('zoya@example.com');
   const resetToken = sentEmails.find((e) => e.type === 'reset').token;

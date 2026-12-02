@@ -1,10 +1,35 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Bell, ShieldAlert, Search, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
+const ADMIN_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // FR-137: 60 minutes inactivity timeout
 
 export function AdminHeader() {
+  const router = useRouter();
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        router.push('/login?reason=idle');
+      }, ADMIN_IDLE_TIMEOUT_MS);
+    };
+
+    const events = ['mousemove', 'keydown', 'click', 'scroll'] as const;
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [router]);
+
   return (
     <header className="h-16 bg-white border-b border-gray-200 px-6 flex items-center justify-between shrink-0">
       {/* Search Bar */}
@@ -36,7 +61,7 @@ export function AdminHeader() {
           className="flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-lg hover:bg-rose-100 transition"
         >
           <ShieldAlert className="w-3.5 h-3.5 text-rose-600 animate-pulse" />
-          <span>Active SOS (0)</span>
+          <span>Active SOS</span>
         </Link>
 
         {/* Notification Bell */}
@@ -51,4 +76,3 @@ export function AdminHeader() {
     </header>
   );
 }
-

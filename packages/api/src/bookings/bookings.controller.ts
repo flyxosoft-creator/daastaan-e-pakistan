@@ -7,8 +7,10 @@ import {
   Body,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { generateReceiptPdfBuffer } from '../common/receipt-pdf';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { BookingsService, CreateBookingInput } from './bookings.service';
 import { BookingStatus } from '@prisma/client';
@@ -127,6 +129,50 @@ export class BookingsController {
   }
 
   // Must stay after specific routes
+  @Get(':id/receipt.pdf')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Download official booking PDF voucher & receipt (FR-089)' })
+  async getBookingReceiptPdf(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Res() res: any,
+  ) {
+    const booking: any = await this.bookingsService.findById(id, {
+      id: user?.id,
+      isAdmin: Boolean(user?.isAdmin),
+    });
+
+    const currency = booking.currency || 'PKR';
+    const totalAmountFormatted =
+      currency === 'PKR'
+        ? `PKR ${Math.round((booking.totalPkr || 0) / 100).toLocaleString()}`
+        : `${currency} ${((booking.chargedAmount || 0) / 100).toFixed(2)}`;
+
+    const pdf = generateReceiptPdfBuffer({
+      bookingId: booking.id,
+      customerName: booking.customer?.name || 'Traveller',
+      customerEmail: booking.customer?.email || '',
+      tourTitle: booking.package?.title || 'Daastaan Experience',
+      city: booking.package?.city?.name || 'Pakistan',
+      startDate: booking.startDate ? String(booking.startDate).split('T')[0] : '',
+      endDate: booking.endDate ? String(booking.endDate).split('T')[0] : '',
+      partySize: booking.partySize || 1,
+      guideName: booking.guide?.name || 'Verified Guide',
+      pickupLocation: booking.pickupLocation,
+      totalAmountFormatted,
+      gateway: booking.gateway || 'CONFIRMED',
+      status: booking.status,
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="Daastaan-Receipt-${booking.id}.pdf"`,
+    );
+    res.send(pdf);
+  }
+
   @Get(':id')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

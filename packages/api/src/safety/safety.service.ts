@@ -79,6 +79,95 @@ export class SafetyService {
     return parsed.bookingId;
   }
 
+  generateGuideAccessToken(guideId: string, ttlSeconds = 14 * 24 * 3600): string {
+    const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const payload = Buffer.from(JSON.stringify({ kind: 'guide_pwa', guideId, exp })).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', this.getSigningSecret())
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  verifyGuideAccessToken(token: string): string {
+    const parts = (token || '').split('.');
+    if (parts.length !== 2) {
+      throw new UnauthorizedException('Malformed guide PWA token');
+    }
+    const [payloadB64, providedSig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', this.getSigningSecret())
+      .update(payloadB64)
+      .digest('base64url');
+
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      throw new UnauthorizedException('Invalid guide PWA token signature');
+    }
+
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (
+      parsed?.kind !== 'guide_pwa' ||
+      !parsed?.guideId ||
+      !parsed?.exp ||
+      parsed.exp < Math.floor(Date.now() / 1000)
+    ) {
+      throw new UnauthorizedException('Guide PWA token has expired');
+    }
+    return parsed.guideId;
+  }
+
+  async getGuideTripsByToken(token: string) {
+    const guideId = this.verifyGuideAccessToken(token);
+    const guide = await this.prisma.guide.findUnique({
+      where: { id: guideId },
+      select: {
+        id: true,
+        name: true,
+        avatarUrl: true,
+        isVerified: true,
+        status: true,
+        city: { select: { name: true } },
+      },
+    });
+    if (!guide) throw new NotFoundException('Assigned guide record not found');
+
+    const trips = await this.prisma.booking.findMany({
+      where: {
+        guideId,
+        status: { in: [BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED] },
+      },
+      orderBy: { startDate: 'asc' },
+      take: 25,
+      include: {
+        customer: { select: { name: true } },
+        package: { select: { title: true, durationDays: true, city: { select: { name: true } } } },
+        checkIns: { orderBy: { completedAt: 'desc' } },
+      },
+    });
+
+    return { guide, trips };
+  }
+
+  async submitGuideCheckInByToken(
+    token: string,
+    bookingId: string,
+    type: CheckInType,
+    options?: { dayNumber?: number; lat?: number; lng?: number; notes?: string },
+  ) {
+    const guideId = this.verifyGuideAccessToken(token);
+    const booking = await this.prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!booking) throw new NotFoundException('Booking not found');
+    if (booking.guideId !== guideId) {
+      throw new ForbiddenException('You are not assigned to this booking');
+    }
+    return this.submitCheckIn(bookingId, type, {
+      ...options,
+      actorId: guideId,
+    });
+  }
+
   async triggerSos(
     bookingId: string,
     lat: number,

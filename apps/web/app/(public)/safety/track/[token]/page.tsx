@@ -92,18 +92,28 @@ export default function PublicSafetyTrackingPage({
                   <MapPin className="w-3.5 h-3.5 text-[#B99550]" /> Latest Telemetry Ping
                 </span>
                 {latestLoc ? (
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[#123C2D]">
-                      {latestLoc.lat.toFixed(5)}, {latestLoc.lng.toFixed(5)}
-                    </span>
-                    <a
-                      href={`https://maps.google.com/?q=${latestLoc.lat},${latestLoc.lng}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-[#123C2D] text-white font-bold"
-                    >
-                      Open Map Pin
-                    </a>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-[#123C2D]">
+                        {latestLoc.lat.toFixed(5)}, {latestLoc.lng.toFixed(5)}
+                      </span>
+                      <a
+                        href={`https://maps.google.com/?q=${latestLoc.lat},${latestLoc.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-[#123C2D] text-white font-bold"
+                      >
+                        Open Map Pin
+                      </a>
+                    </div>
+                    <div className="rounded-xl overflow-hidden border border-gray-200 h-56 bg-white">
+                      <iframe
+                        title="Live Traveller GPS Location"
+                        className="w-full h-full border-0"
+                        loading="lazy"
+                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${latestLoc.lng - 0.012},${latestLoc.lat - 0.008},${latestLoc.lng + 0.012},${latestLoc.lat + 0.008}&layer=mapnik&marker=${latestLoc.lat},${latestLoc.lng}`}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <p className="text-gray-400">No GPS coordinates transmitted yet.</p>

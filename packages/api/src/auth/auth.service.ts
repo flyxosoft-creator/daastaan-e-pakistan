@@ -19,11 +19,26 @@ import { SignupDto } from './dto/signup.dto'
 
 const BCRYPT_ROUNDS = 12
 const MAX_LOGIN_ATTEMPTS = 5
+const ADMIN_MAX_LOGIN_ATTEMPTS = 3
+const ADMIN_LOCKOUT_WINDOW_MINUTES = 30
 const LOCKOUT_WINDOW_MINUTES = 15
 const SESSION_TTL_DAYS = 7
 const REMEMBER_SESSION_TTL_DAYS = 30
 const EMAIL_VERIFY_TTL_HOURS = 24
 const PASSWORD_RESET_TTL_HOURS = 1
+
+const COMMON_BREACHED_PASSWORDS = new Set([
+  'password',
+  'password123',
+  '12345678',
+  '123456789',
+  'qwerty123',
+  'admin123',
+  'welcome123',
+  'pakistan123',
+  'letmein123',
+  'abc123456',
+])
 
 @Injectable()
 export class AuthService {
@@ -41,6 +56,11 @@ export class AuthService {
   // ─── Signup ──────────────────────────────────────────────────────────────────
 
   async signup(dto: SignupDto, ipAddress?: string) {
+    if (COMMON_BREACHED_PASSWORDS.has((dto.password || '').toLowerCase().trim())) {
+      throw new BadRequestException(
+        'This password appears in known data breaches. Please choose a stronger passphrase.',
+      )
+    }
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
     })
@@ -289,6 +309,35 @@ export class AuthService {
 
     if (!admin || !admin.isActive) {
       throw new UnauthorizedException('Invalid admin credentials or inactive account')
+    }
+
+    // FR-136: Lock admin login for 30 minutes after 3 failed attempts within 30 minutes
+    const lockoutSince = new Date(
+      Date.now() - ADMIN_LOCKOUT_WINDOW_MINUTES * 60 * 1000,
+    )
+    const recentFailures = this.prisma.auditLog?.findMany
+      ? await this.prisma.auditLog
+          .findMany({
+            where: {
+              actorType: 'ADMIN',
+              actorId: admin.id,
+              action: { in: ['ADMIN_LOGIN_FAILED', 'ADMIN_LOGIN'] },
+              createdAt: { gte: lockoutSince },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: ADMIN_MAX_LOGIN_ATTEMPTS + 1,
+          })
+          .catch(() => [])
+      : []
+    let consecutiveFailures = 0
+    for (const row of recentFailures) {
+      if (row.action === 'ADMIN_LOGIN') break
+      if (row.action === 'ADMIN_LOGIN_FAILED') consecutiveFailures++
+    }
+    if (consecutiveFailures >= ADMIN_MAX_LOGIN_ATTEMPTS) {
+      throw new UnauthorizedException(
+        `Admin account temporarily locked after repeated failures. Try again in ${ADMIN_LOCKOUT_WINDOW_MINUTES} minutes.`,
+      )
     }
 
     const passwordValid = await bcrypt.compare(password, admin.passwordHash)
@@ -594,6 +643,11 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string): Promise<void> {
+    if (COMMON_BREACHED_PASSWORDS.has((newPassword || '').toLowerCase().trim())) {
+      throw new BadRequestException(
+        'This password appears in known data breaches. Please choose a stronger passphrase.',
+      )
+    }
     const record = await this.prisma.passwordResetToken.findUnique({
       where: { token },
     })

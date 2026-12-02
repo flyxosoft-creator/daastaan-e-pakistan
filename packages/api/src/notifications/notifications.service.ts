@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Resend } from 'resend';
 import twilio from 'twilio';
+import { generateReceiptPdfBuffer } from '../common/receipt-pdf';
 
 export interface BookingEmailPayload {
   bookingId: string;
@@ -29,6 +30,7 @@ export interface GuideDispatchPayload {
   pickupLocation: string;
   specialRequests?: string;
   tourDate: string;
+  guidePortalUrl?: string;
 }
 
 @Injectable()
@@ -37,7 +39,12 @@ export class NotificationsService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async sendEmail(to: string, subject: string, htmlContent: string) {
+  async sendEmail(
+    to: string,
+    subject: string,
+    htmlContent: string,
+    attachments?: Array<{ filename: string; content: Buffer }>,
+  ) {
     const apiKey = process.env.RESEND_API_KEY;
     const fromAddress =
       process.env.EMAIL_FROM || 'Daastaan-e-Pakistan <bookings@daastaanpakistan.com>';
@@ -55,6 +62,7 @@ export class NotificationsService {
       to,
       subject,
       html: htmlContent,
+      ...(attachments?.length ? { attachments } : {}),
     });
 
     if ((result as any)?.error) {
@@ -145,10 +153,31 @@ export class NotificationsService {
       </html>
     `;
 
+    const receiptPdf = generateReceiptPdfBuffer({
+      bookingId: payload.bookingId,
+      customerName: payload.customerName,
+      customerEmail: payload.customerEmail,
+      tourTitle: payload.tourName,
+      city: payload.city,
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      partySize: payload.partySize,
+      guideName: payload.guideName,
+      totalAmountFormatted: payload.totalAmountFormatted,
+      gateway: 'VERIFIED',
+      status: 'CONFIRMED',
+    });
+
     return this.sendEmail(
       payload.customerEmail,
       `Booking Confirmed: ${payload.tourName} (Daastaan #${payload.bookingId})`,
       html,
+      [
+        {
+          filename: `Daastaan-Receipt-${payload.bookingId}.pdf`,
+          content: receiptPdf,
+        },
+      ],
     );
   }
 
@@ -166,7 +195,12 @@ export class NotificationsService {
           <li><strong>Pickup Location:</strong> ${payload.pickupLocation || 'Delhi Gate Rendezvous'}</li>
           ${payload.specialRequests ? `<li><strong>Notes:</strong> ${payload.specialRequests}</li>` : ''}
         </ul>
-        <p>Please remember to check-in on the guide app at <strong>Trip Start</strong>, <strong>Pickup Done</strong>, and <strong>Trip Complete</strong>.</p>
+        <p>Please complete your 3 mandatory check-ins (<strong>Trip Start</strong>, <strong>Pickup Done</strong>, and <strong>Trip Complete</strong>) in the Guide PWA:</p>
+        ${
+          payload.guidePortalUrl
+            ? `<p><a href="${payload.guidePortalUrl}" style="display:inline-block;padding:10px 18px;background:#123C2D;color:#FAF6ED;border-radius:8px;text-decoration:none;font-weight:bold;">Open Guide Check-In PWA</a></p>`
+            : ''
+        }
       </div>
     `;
 

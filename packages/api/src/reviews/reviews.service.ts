@@ -62,6 +62,11 @@ export class ReviewsService {
     if (booking.status !== BookingStatus.COMPLETED) {
       throw new BadRequestException('Reviews can only be submitted for completed bookings');
     }
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const completedAnchor = new Date(booking.updatedAt || booking.endDate || booking.startDate).getTime();
+    if (Date.now() - completedAnchor > thirtyDaysMs) {
+      throw new BadRequestException('The 30-day review window for this trip has closed');
+    }
     if (booking.review) {
       throw new ConflictException('A review has already been submitted for this booking');
     }

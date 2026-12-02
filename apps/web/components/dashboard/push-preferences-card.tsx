@@ -76,7 +76,7 @@ export function PushPreferencesCard() {
         throw new Error('Notification permission denied in browser settings.');
       }
 
-      const reg = await navigator.serviceWorker.register('/push-sw.js');
+      const reg = await navigator.serviceWorker.register('/sw.js');
       const pushSub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey),

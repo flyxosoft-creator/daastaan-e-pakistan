@@ -16,6 +16,7 @@ import {
   RefreshCw,
   AlertCircle,
   Calendar,
+  Link2,
 } from 'lucide-react';
 
 interface GuideItem {
@@ -207,6 +208,25 @@ export default function GuidesManagementPage() {
     }
   };
 
+  const handleCopyGuidePwaLink = async (guideId: string) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/guides/${encodeURIComponent(guideId)}/access-link`, {
+        method: 'POST',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.url) {
+        throw new Error(json?.message || json?.error || 'Could not generate Guide PWA link');
+      }
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(json.url).catch(() => {});
+      }
+      setBlockMessage(`Copied signed Guide PWA link: ${json.url}`);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to generate Guide PWA link');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -245,6 +265,13 @@ export default function GuidesManagementPage() {
         <div className="flex items-center gap-2 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {blockMessage && !inspectingGuide && (
+        <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold break-all">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{blockMessage}</span>
         </div>
       )}
 
@@ -367,17 +394,28 @@ export default function GuidesManagementPage() {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBlockMessage(null);
-                          setInspectingGuide(g);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[#123C2D] font-bold text-[11px] hover:bg-gray-100 transition cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-[#B99550]" />
-                        <span>Inspect &amp; Vet</span>
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyGuidePwaLink(g.id)}
+                          title="Copy signed Guide Check-In PWA URL"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[#123C2D] font-bold text-[11px] hover:bg-gray-100 transition cursor-pointer"
+                        >
+                          <Link2 className="w-3.5 h-3.5 text-[#B99550]" />
+                          <span>PWA Link</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBlockMessage(null);
+                            setInspectingGuide(g);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[#123C2D] font-bold text-[11px] hover:bg-gray-100 transition cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#B99550]" />
+                          <span>Inspect &amp; Vet</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

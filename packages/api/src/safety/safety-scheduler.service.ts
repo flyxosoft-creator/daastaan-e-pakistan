@@ -3,7 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../common/audit.service';
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, ReviewStatus } from '@prisma/client';
 
 @Injectable()
 export class SafetySchedulerService {
@@ -20,7 +20,10 @@ export class SafetySchedulerService {
     if (process.env.DISABLE_CRON_JOBS === 'true') return;
     await Promise.allSettled([
       this.checkMissedCheckIns(),
+      this.processPendingPaymentLifecycle(),
       this.sendPostTripReviewPrompts(),
+      this.sendSevenDayReviewReminders(),
+      this.purgeExpiredPrivacyRecords(),
     ]);
   }
 
@@ -128,5 +131,153 @@ export class SafetySchedulerService {
     }
 
     return { eligible: completedBookings.length, sentCount };
+  }
+
+  /**
+   * FR-091 & FR-092: Sends a payment reminder email after 10 minutes pending
+   * and releases slots past the 15-minute hold expiry (`slotHeldUntil <= now`).
+   */
+  async processPendingPaymentLifecycle(now = new Date()) {
+    const tenMinsAgo = new Date(now.getTime() - 10 * 60 * 1000);
+    const pendingDueReminder = await this.prisma.booking.findMany({
+      where: {
+        status: BookingStatus.PENDING_PAYMENT,
+        createdAt: { lte: tenMinsAgo },
+        slotHeldUntil: { gt: now },
+      },
+      include: {
+        customer: { select: { name: true, email: true } },
+        package: { select: { title: true, slug: true } },
+      },
+    });
+
+    const webUrl = process.env.WEB_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
+    let remindersSent = 0;
+
+    for (const b of pendingDueReminder) {
+      if (!b.customer?.email) continue;
+      const alreadySent = await this.prisma.auditLog.findFirst({
+        where: { action: 'PAYMENT_HOLD_REMINDER_SENT', entityId: b.id },
+        select: { id: true },
+      });
+      if (alreadySent) continue;
+
+      await this.notifications
+        .sendEmail(
+          b.customer.email,
+          `Complete your Daastaan reservation (#${b.id}) — Slot hold expiring soon`,
+          `<div style="font-family: sans-serif; padding: 20px; color: #123C2D;"><h2>Your tour slot is held briefly</h2><p>Hello ${b.customer.name}, your booking for <strong>${b.package?.title}</strong> is reserved for a few more minutes. Visit <a href="${webUrl}/dashboard">${webUrl}/dashboard</a> to complete checkout.</p></div>`,
+        )
+        .catch(() => {});
+
+      await this.auditService.log({
+        actorType: 'SYSTEM',
+        action: 'PAYMENT_HOLD_REMINDER_SENT',
+        entityType: 'Booking',
+        entityId: b.id,
+      });
+      remindersSent++;
+    }
+
+    const expired = await this.prisma.booking.updateMany({
+      where: {
+        status: BookingStatus.PENDING_PAYMENT,
+        slotHeldUntil: { lte: now },
+      },
+      data: {
+        status: BookingStatus.CANCELLED,
+      },
+    });
+
+    return { remindersSent, releasedExpiredCount: expired.count || 0 };
+  }
+
+  /**
+   * FR-107: Sends 7-day follow-up review reminder if still no review was submitted.
+   */
+  async sendSevenDayReviewReminders(now = new Date()) {
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
+
+    const eligible = await this.prisma.booking.findMany({
+      where: {
+        status: BookingStatus.COMPLETED,
+        updatedAt: { gte: tenDaysAgo, lte: sevenDaysAgo },
+        review: null,
+      },
+      include: {
+        customer: { select: { name: true, email: true } },
+        package: { select: { title: true } },
+      },
+    });
+
+    const webUrl = process.env.WEB_APP_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
+    let sentCount = 0;
+
+    for (const b of eligible) {
+      if (!b.customer?.email) continue;
+      const alreadySent = await this.prisma.auditLog.findFirst({
+        where: { action: 'REVIEW_REMINDER_7D_SENT', entityId: b.id },
+        select: { id: true },
+      });
+      if (alreadySent) continue;
+
+      const reviewUrl = `${webUrl}/trips/${b.id}/review`;
+      await this.notifications
+        .sendEmail(
+          b.customer.email,
+          `Reminder: Share your feedback for ${b.package?.title || 'your Daastaan tour'}`,
+          `<div style="font-family: sans-serif; padding: 20px; color: #123C2D;"><h2>Salaam ${b.customer.name},</h2><p>Your perspective helps fellow travellers trust local Pakistani guides. Leave a quick review for <strong>${b.package?.title}</strong> at <a href="${reviewUrl}">${reviewUrl}</a>.</p></div>`,
+        )
+        .catch(() => {});
+
+      await this.auditService.log({
+        actorType: 'SYSTEM',
+        action: 'REVIEW_REMINDER_7D_SENT',
+        entityType: 'Booking',
+        entityId: b.id,
+      });
+      sentCount++;
+    }
+
+    return { eligible: eligible.length, sentCount };
+  }
+
+  /**
+   * FR-168 & FR-044: Purges rejected reviews older than 90 days and anonymizes soft-deleted accounts > 30 days.
+   */
+  async purgeExpiredPrivacyRecords(now = new Date()) {
+    const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const [deletedReviews, anonymizedUsers] = await Promise.all([
+      this.prisma.review
+        .deleteMany({
+          where: {
+            status: ReviewStatus.REJECTED,
+            updatedAt: { lte: ninetyDaysAgo },
+          },
+        })
+        .catch(() => ({ count: 0 })),
+      this.prisma.user
+        .updateMany({
+          where: {
+            deletedAt: { not: null, lte: thirtyDaysAgo },
+            NOT: { name: 'Deleted Traveller' },
+          },
+          data: {
+            name: 'Deleted Traveller',
+            phone: null,
+            avatarUrl: null,
+            emergencyContactEnc: null,
+          },
+        })
+        .catch(() => ({ count: 0 })),
+    ]);
+
+    return {
+      purgedRejectedReviews: deletedReviews.count || 0,
+      anonymizedUsers: anonymizedUsers.count || 0,
+    };
   }
 }
