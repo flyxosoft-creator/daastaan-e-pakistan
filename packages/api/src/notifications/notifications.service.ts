@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Resend } from 'resend';
 import twilio from 'twilio';
@@ -316,5 +317,111 @@ export class NotificationsService {
       </div>
     `;
     return this.sendEmail(payload.customerEmail, subject, html);
+  }
+
+  // ─── Web Push (VAPID) Management ───────────────────────────────────────────
+
+  getVapidConfig() {
+    const publicKey =
+      process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '';
+    return {
+      configured: Boolean(publicKey && process.env.VAPID_PRIVATE_KEY),
+      publicKey: publicKey || null,
+    };
+  }
+
+  signVapidJwt(audience: string, subject = 'mailto:info@daastaanpakistan.com'): string | null {
+    const privateKeyPem = process.env.VAPID_PRIVATE_KEY;
+    if (!privateKeyPem) return null;
+
+    const header = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })).toString('base64url');
+    const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+    const payload = Buffer.from(JSON.stringify({ aud: audience, exp, sub: subject })).toString('base64url');
+    const unsigned = `${header}.${payload}`;
+    const signature = crypto
+      .createSign('SHA256')
+      .update(unsigned)
+      .sign({ key: privateKeyPem.replace(/\\n/g, '\n'), dsaEncoding: 'ieee-p1363' });
+    return `${unsigned}.${signature.toString('base64url')}`;
+  }
+
+  async getPushPreferences(userId: string) {
+    const latest = await this.prisma.auditLog.findFirst({
+      where: {
+        actorId: userId,
+        action: { in: ['WEB_PUSH_SUBSCRIBED', 'WEB_PUSH_UNSUBSCRIBED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!latest || latest.action === 'WEB_PUSH_UNSUBSCRIBED') {
+      return {
+        subscribed: false,
+        preferences: { bookingUpdates: true, safetyAlerts: true, promoAlerts: false },
+      };
+    }
+
+    const meta = (latest.metadata as any) || {};
+    return {
+      subscribed: true,
+      endpoint: meta.endpoint || null,
+      preferences: meta.preferences || {
+        bookingUpdates: true,
+        safetyAlerts: true,
+        promoAlerts: false,
+      },
+    };
+  }
+
+  async subscribeWebPush(
+    userId: string,
+    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+    preferences?: {
+      bookingUpdates?: boolean;
+      safetyAlerts?: boolean;
+      promoAlerts?: boolean;
+    },
+  ) {
+    if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+      throw new BadRequestException('Valid browser PushSubscription object is required');
+    }
+
+    const normalizedPrefs = {
+      bookingUpdates: preferences?.bookingUpdates ?? true,
+      safetyAlerts: preferences?.safetyAlerts ?? true,
+      promoAlerts: preferences?.promoAlerts ?? false,
+    };
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorType: 'USER',
+        actorId: userId,
+        userId,
+        action: 'WEB_PUSH_SUBSCRIBED',
+        entityType: 'User',
+        entityId: userId,
+        metadata: {
+          endpoint: subscription.endpoint,
+          keys: subscription.keys,
+          preferences: normalizedPrefs,
+        },
+      },
+    });
+
+    return { subscribed: true, preferences: normalizedPrefs };
+  }
+
+  async unsubscribeWebPush(userId: string) {
+    await this.prisma.auditLog.create({
+      data: {
+        actorType: 'USER',
+        actorId: userId,
+        userId,
+        action: 'WEB_PUSH_UNSUBSCRIBED',
+        entityType: 'User',
+        entityId: userId,
+      },
+    });
+    return { subscribed: false };
   }
 }

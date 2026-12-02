@@ -30,6 +30,7 @@ export default function SubmitTripReviewPage({
   const [reviewContent, setReviewContent] = useState('');
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +53,36 @@ export default function SubmitTripReviewPage({
     if (!clean || uploadedPhotos.length >= 5) return;
     setUploadedPhotos((prev) => [...prev, clean]);
     setPhotoUrlInput('');
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || uploadedPhotos.length >= 5) return;
+    if (!apiToken) {
+      setError('Please sign in first to upload trip photos.');
+      return;
+    }
+    setUploadingPhoto(true);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/media/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}` },
+        body: formData,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.url) {
+        throw new Error(json?.message || json?.error || 'Image upload failed');
+      }
+      setUploadedPhotos((prev) => [...prev, json.url]);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to upload photo');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -206,12 +237,22 @@ export default function SubmitTripReviewPage({
               </label>
               <span className="text-[10px] text-gray-400">{uploadedPhotos.length} / 5</span>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <label className="px-3.5 py-2 rounded-xl border border-[#B99550]/50 bg-[#FAF6ED] text-[#123C2D] text-xs font-bold cursor-pointer inline-flex items-center justify-center shrink-0">
+                <span>{uploadingPhoto ? 'Uploading...' : 'Upload Image File'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploadingPhoto || uploadedPhotos.length >= 5}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
               <input
                 type="url"
                 value={photoUrlInput}
                 onChange={(e) => setPhotoUrlInput(e.target.value)}
-                placeholder="https://..."
+                placeholder="Or paste image URL https://..."
                 className="flex-1 text-xs border border-gray-300 rounded-xl px-3 py-2"
               />
               <button

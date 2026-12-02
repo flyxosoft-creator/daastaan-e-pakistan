@@ -6,17 +6,26 @@ import {
   Delete,
   Param,
   Body,
+  Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ContentService, CreateBlogInput, CreateFaqInput } from './content.service';
+import { MediaService } from './media.service';
 import { AdminAuthGuard } from '../common/guards/admin-auth.guard';
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 @ApiTags('Content')
 @Controller({ path: 'content', version: '1' })
 export class ContentController {
-  constructor(private readonly contentService: ContentService) {}
+  constructor(
+    private readonly contentService: ContentService,
+    private readonly mediaService: MediaService,
+  ) {}
 
   @Get('blog')
   @ApiOperation({ summary: 'Get published blog posts' })
@@ -102,5 +111,29 @@ export class ContentController {
   @ApiOperation({ summary: 'Delete FAQ entry (Admin)' })
   async deleteFaq(@Param('id') id: string) {
     return this.contentService.deleteFaq(id);
+  }
+
+  @Post('media/signature')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Generate signed Cloudinary upload signature for authenticated user' })
+  createUploadSignature(@Query('folder') folder?: string) {
+    return this.mediaService.createUploadSignature(folder || 'daastaan/reviews');
+  }
+
+  @Post('media/upload')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  @ApiOperation({ summary: 'Upload image file to Cloudinary and return secure URL' })
+  async uploadMedia(
+    @UploadedFile() file: any,
+    @Query('folder') folder?: string,
+  ) {
+    return this.mediaService.uploadImageBuffer(file, folder || 'daastaan/reviews');
   }
 }

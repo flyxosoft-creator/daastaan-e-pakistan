@@ -2,9 +2,9 @@
 
 import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, RotateCcw, Home } from 'lucide-react';
+import { reportWebError } from '@/lib/observability';
 
-export default function WebError({
+export default function GlobalErrorPage({
   error,
   reset,
 }: {
@@ -12,38 +12,31 @@ export default function WebError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error('[Daastaan Web ErrorBoundary]', error);
+    void reportWebError(error, { digest: error?.digest });
   }, [error]);
 
   return (
-    <div className="min-h-screen bg-[#FAF6ED] bg-tech-grid flex items-center justify-center p-6 font-sans">
-      <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-[#B99550]/30 shadow-xl text-center space-y-5">
-        <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-          <AlertTriangle className="w-6 h-6" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="font-serif text-2xl font-bold text-[#123C2D]">
-            Something Unexpected Happened
-          </h1>
-          <p className="text-xs text-gray-600 leading-relaxed">
-            Our team has been notified. Please retry loading this page or return to the homepage.
-          </p>
-        </div>
-        <div className="flex items-center justify-center gap-3 pt-2">
+    <div className="min-h-screen bg-[#FAF6ED] flex items-center justify-center p-6 font-sans">
+      <div className="max-w-md w-full bg-white rounded-2xl border border-[#E8DFD0] p-8 text-center space-y-4 shadow-md">
+        <h1 className="font-serif text-2xl font-bold text-[#123C2D]">
+          Something went unexpectedly wrong
+        </h1>
+        <p className="text-xs text-gray-600">
+          Our engineering team has been alerted. Please try reloading or return home.
+        </p>
+        <div className="flex justify-center gap-3 pt-2">
           <button
             type="button"
             onClick={() => reset()}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#123C2D] text-[#FAF6ED] text-xs font-bold hover:bg-[#1a5540] transition cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#123C2D] text-white text-xs font-bold cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-[#B99550]" />
-            <span>Try Again</span>
+            Try Again
           </button>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
+            className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700"
           >
-            <Home className="w-3.5 h-3.5" />
-            <span>Home</span>
+            Return Home
           </Link>
         </div>
       </div>

@@ -6,6 +6,10 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import compression from 'compression'
 import { AppModule } from './app.module'
+import {
+  ObservabilityService,
+  SentryExceptionFilter,
+} from './common/observability.service'
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -48,6 +52,9 @@ async function bootstrap() {
       transformOptions: { enableImplicitConversion: true },
     }),
   )
+
+  const observability = app.get(ObservabilityService)
+  app.useGlobalFilters(new SentryExceptionFilter(observability))
 
   // ─── Swagger / OpenAPI ────────────────────────────────────────────────────
   if (!isProduction) {

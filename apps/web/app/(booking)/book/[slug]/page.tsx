@@ -10,6 +10,7 @@ import { StepGuideSelect, GuideOption } from '@/components/booking/step-guide-se
 import { StepAddonsSafety, AddOnOption } from '@/components/booking/step-addons-safety';
 import { StepReviewPayment } from '@/components/booking/step-review-payment';
 import { formatPrice } from '@/lib/currency';
+import { useDetectedCurrency } from '@/lib/use-detected-currency';
 import { useAuth } from '@/lib/auth-context';
 import {
   Calendar,
@@ -50,7 +51,8 @@ export default function BookTourPage({
   const initialParty = parseInt(searchParams?.get('partySize') || '2', 10);
   const paramStartDate = searchParams?.get('startDate');
   const paramEndDate = searchParams?.get('endDate');
-  const paramCurrency = (searchParams?.get('currency') as 'USD' | 'GBP') || 'USD';
+  const explicitCurrencyParam = searchParams?.get('currency');
+  const paramCurrency = (explicitCurrencyParam as 'USD' | 'GBP') || 'USD';
 
   const defaultTomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
 
@@ -90,10 +92,20 @@ export default function BookTourPage({
   const [promoError, setPromoError] = useState<string | null>(null);
   const [applyWalletCredit, setApplyWalletCredit] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
-  const [currency, setCurrency] = useState<'USD' | 'GBP'>(
-    paramCurrency === 'GBP' ? 'GBP' : 'USD',
+  const [detectedCurrency, updateDetectedCurrency] = useDetectedCurrency(explicitCurrencyParam);
+  const currency: 'USD' | 'GBP' = detectedCurrency === 'GBP' ? 'GBP' : 'USD';
+  const setCurrency = (next: 'USD' | 'GBP') => {
+    updateDetectedCurrency(next);
+  };
+  const [gatewayManuallySelected, setGatewayManuallySelected] = useState(false);
+  const [selectedGateway, setSelectedGateway] = useState<'STRIPE' | 'SAFEPAY'>(
+    explicitCurrencyParam ? 'STRIPE' : detectedCurrency === 'PKR' ? 'SAFEPAY' : 'STRIPE',
   );
-  const [selectedGateway, setSelectedGateway] = useState<'STRIPE' | 'SAFEPAY'>('STRIPE');
+  useEffect(() => {
+    if (!gatewayManuallySelected && !explicitCurrencyParam) {
+      setSelectedGateway(detectedCurrency === 'PKR' ? 'SAFEPAY' : 'STRIPE');
+    }
+  }, [detectedCurrency, gatewayManuallySelected, explicitCurrencyParam]);
   const [createdBooking, setCreatedBooking] = useState<{
     id: string;
     chargedAmount: number;
@@ -572,9 +584,17 @@ export default function BookTourPage({
                     acceptTerms={acceptTerms}
                     onToggleAcceptTerms={setAcceptTerms}
                     currency={currency}
-                    onChangeCurrency={setCurrency}
+                    onChangeCurrency={(next) => {
+                      setCurrency(next);
+                      setGatewayManuallySelected(true);
+                      setSelectedGateway('STRIPE');
+                    }}
                     selectedGateway={selectedGateway}
-                    onChangeGateway={setSelectedGateway}
+                    onChangeGateway={(gw) => {
+                      setGatewayManuallySelected(true);
+                      setSelectedGateway(gw);
+                      if (gw === 'SAFEPAY') updateDetectedCurrency('PKR');
+                    }}
                     onCompleteBooking={handleCompleteBooking}
                     createdBooking={createdBooking}
                     loading={loading}

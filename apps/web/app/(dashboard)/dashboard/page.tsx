@@ -8,6 +8,7 @@ import { Footer } from '@/components/layout/footer';
 import { TierBadge } from '@/components/ui/tier-badge';
 import { formatPrice } from '@/lib/currency';
 import { useAuth, Reservation } from '@/lib/auth-context';
+import { PushPreferencesCard } from '@/components/dashboard/push-preferences-card';
 import {
   Compass,
   Calendar,
@@ -1031,6 +1032,10 @@ END:VCALENDAR`;
                       </button>
                     </div>
                   </form>
+
+                  <div className="mt-6">
+                    <PushPreferencesCard />
+                  </div>
                 </div>
               </div>
             )}
