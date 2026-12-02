@@ -7,14 +7,32 @@ import { Mail, ArrowRight, Shield, Heart, MapPin, Phone, Instagram, Facebook, Tw
 export function Footer() {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
+  const [subscribeError, setSubscribeError] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState('PKR');
   const [selectedCity, setSelectedCity] = useState('Lahore');
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email) {
+    if (!email.trim()) return;
+    setSubscribing(true);
+    setSubscribeError(null);
+    try {
+      const res = await fetch('/api/newsletter/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), gdprConsent: true }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j?.message || 'Unable to subscribe right now.');
+      }
       setSubscribed(true);
       setEmail('');
+    } catch (err: any) {
+      setSubscribeError(err?.message || 'Subscription failed.');
+    } finally {
+      setSubscribing(false);
     }
   };
 
@@ -218,11 +236,15 @@ export function Footer() {
                   />
                   <button
                     type="submit"
-                    className="absolute right-1 top-1 bottom-1 px-3 bg-gradient-to-r from-[#B99550] to-[#D4AF6E] hover:from-[#A88338] hover:to-[#B99550] text-[#0a2418] rounded-md text-xs font-bold flex items-center transition-all"
+                    disabled={subscribing}
+                    className="absolute right-1 top-1 bottom-1 px-3 bg-gradient-to-r from-[#B99550] to-[#D4AF6E] hover:from-[#A88338] hover:to-[#B99550] text-[#0a2418] rounded-md text-xs font-bold flex items-center transition-all disabled:opacity-60"
                   >
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {subscribeError && (
+                  <p className="text-[11px] text-rose-300 font-medium">{subscribeError}</p>
+                )}
                 <p className="text-[10px] text-white/30">
                   No spam ever. Unsubscribe with 1 click.
                 </p>

@@ -231,4 +231,90 @@ export class NotificationsService {
     `;
     return this.sendEmail(user.email, 'Password Reset Request — Daastaan-e-Pakistan', html);
   }
+
+  /**
+   * Dispatches immediate high-priority SOS SMS & Email alerts to nominated emergency contact and ops concierge
+   */
+  async sendSosEmergencyAlert(payload: {
+    bookingId: string;
+    customerName: string;
+    tourName: string;
+    guideName: string;
+    guidePhone?: string | null;
+    lat: number;
+    lng: number;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    emergencyContactEmail?: string;
+    trackingUrl?: string;
+  }) {
+    const mapsLink = `https://maps.google.com/?q=${payload.lat},${payload.lng}`;
+    const conciergeEmail =
+      process.env.CONCIERGE_EMAIL || 'operations@daastaanpakistan.com';
+
+    const smsBody = `[URGENT SOS - Daastaan] Guest ${payload.customerName} on "${payload.tourName}" triggered an emergency alert! Guide: ${payload.guideName}. GPS: ${mapsLink}${payload.trackingUrl ? ` Live: ${payload.trackingUrl}` : ''}`;
+
+    const html = `
+      <div style="font-family: sans-serif; padding: 24px; border: 3px solid #dc2626; border-radius: 12px; color: #111827;">
+        <h2 style="color: #dc2626; margin-top: 0;">URGENT SOS ALERT — Booking #${payload.bookingId}</h2>
+        <p><strong>Traveler:</strong> ${payload.customerName}</p>
+        <p><strong>Experience:</strong> ${payload.tourName}</p>
+        <p><strong>Assigned Guide:</strong> ${payload.guideName} (${payload.guidePhone || 'No phone'})</p>
+        <p><strong>GPS Coordinates:</strong> ${payload.lat.toFixed(6)}, ${payload.lng.toFixed(6)} — <a href="${mapsLink}">View on Google Maps</a></p>
+        ${payload.trackingUrl ? `<p><strong>Live Safety Tracker:</strong> <a href="${payload.trackingUrl}">${payload.trackingUrl}</a></p>` : ''}
+        <p style="font-size: 12px; color: #6b7280;">Triggered via Daastaan-e-Pakistan Universal Safety Layer.</p>
+      </div>
+    `;
+
+    const dispatches: Promise<unknown>[] = [
+      this.sendEmail(
+        conciergeEmail,
+        `[URGENT SOS] ${payload.customerName} — Booking #${payload.bookingId}`,
+        html,
+      ),
+    ];
+
+    if (payload.emergencyContactPhone) {
+      dispatches.push(this.sendSms(payload.emergencyContactPhone, smsBody));
+    }
+    if (payload.emergencyContactEmail) {
+      dispatches.push(
+        this.sendEmail(
+          payload.emergencyContactEmail,
+          `URGENT Safety Alert for ${payload.customerName}`,
+          html,
+        ),
+      );
+    }
+
+    await Promise.allSettled(dispatches);
+    return { dispatched: true };
+  }
+
+  /**
+   * Notifies traveller when a review is moderated by Admin
+   */
+  async sendReviewModerationEmail(payload: {
+    customerEmail: string;
+    customerName: string;
+    packageTitle: string;
+    status: string;
+    rejectionReason?: string;
+  }) {
+    const isApproved = payload.status === 'APPROVED';
+    const subject = isApproved
+      ? `Thank you for reviewing ${payload.packageTitle}`
+      : `Update on your review for ${payload.packageTitle}`;
+    const html = `
+      <div style="font-family: sans-serif; padding: 24px; color: #123C2D;">
+        <h2>Hello ${payload.customerName},</h2>
+        ${
+          isApproved
+            ? `<p>Your verified review for <strong>${payload.packageTitle}</strong> has been published on Daastaan-e-Pakistan.</p>`
+            : `<p>Your review for <strong>${payload.packageTitle}</strong> could not be published.</p><p><strong>Reason:</strong> ${payload.rejectionReason || 'Policy compliance review'}</p>`
+        }
+      </div>
+    `;
+    return this.sendEmail(payload.customerEmail, subject, html);
+  }
 }

@@ -1,6 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AnalyticsService } from './analytics.service';
+import { AdminAuthGuard } from '../common/guards/admin-auth.guard';
 
 @ApiTags('Analytics')
 @Controller({ path: 'analytics', version: '1' })
@@ -8,9 +9,13 @@ export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get('dashboard')
-  @ApiOperation({ summary: 'Get aggregated dashboard metrics for admin portal' })
-  async getDashboard() {
-    return this.analyticsService.getDashboardMetrics();
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get real-time PostgreSQL analytics metrics for admin dashboard' })
+  async getDashboard(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.analyticsService.getDashboardMetrics({ startDate, endDate });
   }
 }
-

@@ -30,7 +30,7 @@ interface GuideItem {
   reviewCount: number;
   completedTours: number;
   status: 'ACTIVE' | 'PENDING' | 'SUSPENDED';
-  policeStatus: 'PENDING' | 'CLEARED' | 'FAILED';
+  policeStatus: 'PENDING' | 'CLEARED' | 'REJECTED';
   isVerified: boolean;
   cnicMasked: string;
   whatsappNumber?: string | null;
@@ -156,7 +156,7 @@ export default function GuidesManagementPage() {
   const handleVerifyUpdate = async (
     guideId: string,
     newStatus: 'ACTIVE' | 'PENDING' | 'SUSPENDED',
-    newPoliceStatus: 'PENDING' | 'CLEARED' | 'FAILED',
+    newPoliceStatus: 'PENDING' | 'CLEARED' | 'REJECTED',
   ) => {
     setBusy(true);
     setError(null);
@@ -336,9 +336,9 @@ export default function GuidesManagementPage() {
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
                           <ShieldCheck className="w-3 h-3" /> CLEARED
                         </span>
-                      ) : g.policeStatus === 'FAILED' ? (
+                      ) : g.policeStatus === 'REJECTED' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
-                          <XCircle className="w-3 h-3" /> FAILED
+                          <XCircle className="w-3 h-3" /> REJECTED
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700">
@@ -630,7 +630,7 @@ export default function GuidesManagementPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => handleVerifyUpdate(inspectingGuide.id, 'SUSPENDED', 'FAILED')}
+                    onClick={() => handleVerifyUpdate(inspectingGuide.id, 'SUSPENDED', 'REJECTED')}
                     className="flex-1 py-2.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
                     <XCircle className="w-4 h-4" /> Suspend

@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   NotFoundException,
   ServiceUnavailableException,
@@ -11,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../common/audit.service';
 import { CryptoService } from '../common/crypto.service';
+import { ReferralsService } from '../referrals/referrals.service';
 import {
   BookingStatus,
   PaymentGateway,
@@ -28,6 +30,7 @@ export class PaymentsService {
     private readonly notifications: NotificationsService,
     private readonly auditService: AuditService,
     private readonly cryptoService: CryptoService,
+    @Optional() private readonly referralsService?: ReferralsService,
   ) {
     const secretKey = process.env.STRIPE_SECRET_KEY;
     if (secretKey) {
@@ -567,6 +570,12 @@ export class PaymentsService {
         currency: booking.currency,
       },
     });
+
+    if (this.referralsService) {
+      await this.referralsService
+        .completeReferralForBooking(booking.customerId)
+        .catch(() => {});
+    }
 
     const conciergeEmail =
       process.env.CONCIERGE_EMAIL || 'operations@daastaanpakistan.com';
