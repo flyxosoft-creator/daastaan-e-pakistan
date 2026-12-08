@@ -191,7 +191,32 @@ export class PackagesService {
       throw new NotFoundException(`Tour package '${slug}' not found`);
     }
 
-    return pkg;
+    const featuredGuide = await this.prisma.guide
+      .findFirst({
+        where: {
+          cityId: pkg.cityId,
+          status: 'ACTIVE',
+          isVerified: true,
+        },
+        orderBy: { rating: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          gender: true,
+          avatarUrl: true,
+          rating: true,
+          reviewCount: true,
+          languages: true,
+          specialities: true,
+          bio: true,
+        },
+      })
+      .catch(() => null);
+
+    return {
+      ...pkg,
+      ...(featuredGuide ? { guide: featuredGuide } : {}),
+    };
   }
 
   // ─── Admin CMS CRUD ──────────────────────────────────────────────────────────

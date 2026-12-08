@@ -222,7 +222,7 @@ END:VCALENDAR`;
             </button>
 
             <a
-              href={`https://wa.me/923001234567?text=Hello%20Daastaan%20Team!%20Booking%20Ref%20${resolvedParams.id}`}
+              href={`https://wa.me/${(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '+923324541952').replace(/\D/g, '')}?text=Hello%20Daastaan%20Team!%20Booking%20Ref%20${resolvedParams.id}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition shadow-sm"

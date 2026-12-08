@@ -62,6 +62,17 @@ interface PackageDetailData {
     specialities: string[];
     bio: string;
   };
+  reviews?: {
+    id: string;
+    rating: number;
+    title?: string | null;
+    body: string;
+    createdAt?: string;
+    customer?: { name?: string | null; country?: string | null };
+  }[];
+  meetingPoint?: string;
+  dressCode?: string;
+  faqs?: { q: string; a: string }[];
 }
 
 interface ExperienceTheme {
@@ -327,8 +338,11 @@ export function PackageDetailClient({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [heroLoaded, setHeroLoaded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [partySize, setPartySize] = useState(2);
-  const [selectedCurrency, setSelectedCurrency] = useState<'USD' | 'GBP'>('USD');
+  const minGuests = Math.max(1, pkg.minParty || 1);
+  const [partySize, setPartySize] = useState(
+    Math.min(pkg.maxParty || 12, Math.max(2, minGuests)),
+  );
+  const [selectedCurrency, setSelectedCurrency] = useState<'USD' | 'GBP' | 'PKR'>('USD');
 
   const activeImage = pkg.images[activeImageIndex] || pkg.images[0];
   const { scrollY, scrollYProgress } = useScroll();
@@ -734,6 +748,84 @@ export function PackageDetailClient({
                 </div>
               </div>
             </motion.div>
+
+            {/* Meeting Point, Dress Code & Package FAQs (shown when configured) */}
+            {(pkg.meetingPoint || pkg.dressCode || (pkg.faqs && pkg.faqs.length > 0)) && (
+              <motion.div
+                variants={cardReveal}
+                initial="hidden"
+                whileInView="visible"
+                viewport={{ once: true, amount: 0.15 }}
+                className="bg-black/55 backdrop-blur-2xl rounded-2xl p-6 sm:p-8 border border-white/15 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] space-y-5"
+              >
+                <h2 className="font-serif text-2xl font-bold text-white">
+                  Practical Notes &amp; FAQs
+                </h2>
+                {pkg.meetingPoint && (
+                  <p className="text-xs sm:text-sm text-[#FAF6ED]/85">
+                    <strong className="text-[#E5C585]">Meeting / Pickup:</strong> {pkg.meetingPoint}
+                  </p>
+                )}
+                {pkg.dressCode && (
+                  <p className="text-xs sm:text-sm text-[#FAF6ED]/85">
+                    <strong className="text-[#E5C585]">Dress Code &amp; Preparation:</strong> {pkg.dressCode}
+                  </p>
+                )}
+                {pkg.faqs && pkg.faqs.length > 0 && (
+                  <div className="space-y-3 pt-2 border-t border-white/15">
+                    {pkg.faqs.map((faq, idx) => (
+                      <div key={idx} className="bg-white/5 rounded-xl p-4 border border-white/10 space-y-1">
+                        <h3 className="text-xs sm:text-sm font-bold text-[#E5C585]">{faq.q}</h3>
+                        <p className="text-xs text-[#FAF6ED]/80 leading-relaxed">{faq.a}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {/* Verified Traveller Reviews (FR-055) */}
+            <motion.div
+              variants={cardReveal}
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.15 }}
+              className="bg-black/55 backdrop-blur-2xl rounded-2xl p-6 sm:p-8 border border-white/15 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] space-y-5"
+            >
+              <div className="flex items-center justify-between border-b border-white/15 pb-4">
+                <h2 className="font-serif text-2xl font-bold text-white">
+                  Verified Traveller Reviews
+                </h2>
+                <StarRating rating={pkg.rating} reviewCount={pkg.reviewCount} showNumber size="sm" />
+              </div>
+
+              {Array.isArray(pkg.reviews) && pkg.reviews.length > 0 ? (
+                <div className="space-y-4">
+                  {pkg.reviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="bg-white/10 rounded-xl p-4 border border-white/15 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white">
+                          {rev.customer?.name || 'Verified Traveller'}
+                          {rev.customer?.country ? ` • ${rev.customer.country}` : ''}
+                        </span>
+                        <StarRating rating={rev.rating} showNumber size="sm" />
+                      </div>
+                      {rev.title && (
+                        <h4 className="text-xs font-bold text-[#E5C585]">{rev.title}</h4>
+                      )}
+                      <p className="text-xs text-[#FAF6ED]/85 leading-relaxed">{rev.body}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[#FAF6ED]/70">
+                  Reviews are published exclusively from verified completed bookings on Daastaan-e-Pakistan.
+                </p>
+              )}
+            </motion.div>
           </div>
 
           {/* Right Column: Sticky Glassmorphic Booking Concierge */}
@@ -750,33 +842,23 @@ export function PackageDetailClient({
                   <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                     Select Currency
                   </span>
-                  <span className="text-[10px] text-gray-400">USD or GBP only</span>
+                  <span className="text-[10px] text-gray-400">USD · GBP · PKR</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-[#FAF6ED] p-1 rounded-xl border border-[#B99550]/20">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCurrency('USD')}
-                    className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      selectedCurrency === 'USD'
-                        ? 'bg-[#123C2D] text-[#FAF6ED] shadow-sm'
-                        : 'text-gray-700 hover:text-[#123C2D]'
-                    }`}
-                  >
-                    <span>USD</span>
-                    <span className="text-[10px] opacity-80">($)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCurrency('GBP')}
-                    className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      selectedCurrency === 'GBP'
-                        ? 'bg-[#123C2D] text-[#FAF6ED] shadow-sm'
-                        : 'text-gray-700 hover:text-[#123C2D]'
-                    }`}
-                  >
-                    <span>GBP</span>
-                    <span className="text-[10px] opacity-80">(£)</span>
-                  </button>
+                <div className="grid grid-cols-3 gap-1.5 bg-[#FAF6ED] p-1 rounded-xl border border-[#B99550]/20">
+                  {(['USD', 'GBP', 'PKR'] as const).map((curr) => (
+                    <button
+                      key={curr}
+                      type="button"
+                      onClick={() => setSelectedCurrency(curr)}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                        selectedCurrency === curr
+                          ? 'bg-[#123C2D] text-[#FAF6ED] shadow-sm'
+                          : 'text-gray-700 hover:text-[#123C2D]'
+                      }`}
+                    >
+                      <span>{curr}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -859,7 +941,7 @@ export function PackageDetailClient({
                 <div className="flex items-center justify-between border border-gray-200 rounded-lg p-2 bg-gray-50">
                   <button
                     type="button"
-                    onClick={() => setPartySize(Math.max(1, partySize - 1))}
+                    onClick={() => setPartySize(Math.max(minGuests, partySize - 1))}
                     className="w-8 h-8 rounded-md bg-white border border-gray-200 flex items-center justify-center font-bold text-gray-700 hover:bg-gray-100 cursor-pointer"
                   >
                     -

@@ -85,19 +85,73 @@ export default function ActiveTripSafetyPage({
     loadTelemetry();
   }, [loadTelemetry]);
 
+  const flushQueuedPings = useCallback(async () => {
+    if (!apiToken || typeof window === 'undefined') return;
+    const key = `dep_gps_queue_${tripId}`;
+    let queued: Array<{ lat: number; lng: number; accuracy?: number }> = [];
+    try {
+      queued = JSON.parse(localStorage.getItem(key) || '[]');
+    } catch {
+      queued = [];
+    }
+    if (!Array.isArray(queued) || queued.length === 0) return;
+
+    const remaining: Array<{ lat: number; lng: number; accuracy?: number }> = [];
+    for (const item of queued) {
+      try {
+        const res = await fetch('/api/safety/location', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiToken}`,
+          },
+          body: JSON.stringify({ bookingId: tripId, ...item }),
+        });
+        if (!res.ok) remaining.push(item);
+      } catch {
+        remaining.push(item);
+      }
+    }
+    try {
+      if (remaining.length > 0) {
+        localStorage.setItem(key, JSON.stringify(remaining.slice(-25)));
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch {}
+  }, [tripId, apiToken]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('online', flushQueuedPings);
+    void flushQueuedPings();
+    return () => window.removeEventListener('online', flushQueuedPings);
+  }, [flushQueuedPings]);
+
   const sendLocationPing = useCallback(
     async (lat: number, lng: number, accuracy?: number) => {
       if (!apiToken) return;
-      await fetch('/api/safety/location', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiToken}`,
-        },
-        body: JSON.stringify({ bookingId: tripId, lat, lng, accuracy }),
-      }).catch(() => {});
+      try {
+        const res = await fetch('/api/safety/location', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiToken}`,
+          },
+          body: JSON.stringify({ bookingId: tripId, lat, lng, accuracy }),
+        });
+        if (!res.ok) throw new Error('Ping queued');
+        void flushQueuedPings();
+      } catch {
+        try {
+          const key = `dep_gps_queue_${tripId}`;
+          const prev = JSON.parse(localStorage.getItem(key) || '[]');
+          const next = Array.isArray(prev) ? [...prev, { lat, lng, accuracy }].slice(-25) : [{ lat, lng, accuracy }];
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {}
+      }
     },
-    [tripId, apiToken],
+    [tripId, apiToken, flushQueuedPings],
   );
 
   // Live Web Geolocation watcher sending throttled 60-second backend telemetry pings

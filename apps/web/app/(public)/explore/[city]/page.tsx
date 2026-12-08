@@ -25,11 +25,20 @@ const CITIES: Record<string, CityData> = {
     name: 'Lahore',
     slug: 'lahore',
     urduName: 'لاہور',
-    tagline: 'Heart of Mughal Heritage, Art & World-Class Street Food',
+    tagline: 'Where Royal Heritage Meets Timeless Culture',
     heroImage: '/images/hero-lahore.jpg',
     description:
-      'Known as the cultural capital of Pakistan, Lahore is a city alive with 2,000 years of living history. From the UNESCO World Heritage Lahore Fort and the breathtaking tilework of Wazir Khan Mosque to the bustling lanes of Gawalmandi Food Street, Lahore welcomes every traveller with open arms and unforgettable stories.',
-    highlights: ['Walled City (Androon Lahore)', 'Badshahi Mosque & Fort', 'Gawalmandi Food Trail', 'Shalimar Gardens'],
+      'Lahore, the cultural heart of Pakistan, is a captivating destination where royal Mughal heritage, centuries-old traditions and vibrant urban life come together. From the grandeur of Lahore Fort and Shalimar Gardens to the Walled City, Shahi Hammam, Lahore Museum, royal tombs of Shahdara, and Fort Road Food Street, every corner reveals a living story.',
+    highlights: [
+      'Lahore Fort (UNESCO)',
+      'Lahore Museum',
+      'Minar-e-Pakistan & Greater Iqbal Park',
+      'Shahi Hammam',
+      'Walled City & Gali Surjan Singh',
+      'Shalimar Gardens (UNESCO)',
+      'Shahdara Heritage Complex',
+      'Fort Road Food Street & Anarkali Bazaar',
+    ],
     packages: [
       {
         id: '1',

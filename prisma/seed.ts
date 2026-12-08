@@ -18,12 +18,12 @@ async function main() {
     create: {
       name: 'Lahore',
       slug: 'lahore',
-      heroImage: 'https://res.cloudinary.com/dep/image/upload/v1/cities/lahore-hero.jpg',
+      heroImage: '/images/hero-lahore.jpg',
       introCopy:
-        'Lahore — the heart of Pakistan. A city of Mughal grandeur, colonial charm, and an unmatched food culture that pulses with life. Home to the Badshahi Mosque, the Walled City, and some of the world's most celebrated street food, Lahore is where Pakistan's story began.',
-      seoTitle: 'Explore Lahore — Guided Tours & Authentic Experiences | Daastaan-e-Pakistan',
+        "Lahore, the cultural heart of Pakistan, is a captivating destination where royal Mughal heritage, centuries-old traditions and vibrant urban life come together. From the grandeur of Lahore Fort and the landscaped beauty of Shalimar Gardens to the narrow, character-filled streets of the Walled City, Shahi Hammam, Lahore Museum, Shahdara's royal tombs, and Fort Road Food Street, Lahore becomes a journey through royal heritage, living traditions and unforgettable stories.",
+      seoTitle: 'Explore Lahore Heritage Tours | Daastaan-e-Pakistan',
       seoDescription:
-        'Discover Lahore with verified local guides. Book cultural heritage tours, food trail experiences, and family adventures in the City of Gardens.',
+        "Discover Lahore's Mughal heritage, royal gardens, historic bazaars and authentic cuisine through cultural journeys with Daastaan-e-Pakistan.",
       isActive: true,
       sortOrder: 1,
     },
