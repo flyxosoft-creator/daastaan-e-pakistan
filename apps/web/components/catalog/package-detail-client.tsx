@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion';
+import { toast } from 'sonner';
 import { Header } from '@/components/layout/header';
 import { Footer } from '@/components/layout/footer';
 import { TierBadge } from '@/components/ui/tier-badge';
 import { StarRating } from '@/components/ui/star-rating';
-import { formatPrice } from '@/lib/currency';
-import { LAHORE_PACKAGE_DETAILS } from '@/lib/lahore-packages';
+import { PackageCard } from '@/components/catalog/package-card';
+import { formatPrice, type CurrencyCode } from '@/lib/currency';
+import { useDetectedCurrency } from '@/lib/use-detected-currency';
+import { LAHORE_PACKAGES, LAHORE_PACKAGE_DETAILS } from '@/lib/lahore-packages';
 import {
   Clock,
   Users,
@@ -18,9 +21,11 @@ import {
   ShieldCheck,
   Calendar,
   ChevronRight,
+  ChevronLeft,
   ArrowRight,
   Sparkles,
   Maximize2,
+  Share2,
 } from 'lucide-react';
 
 interface ItineraryItem {
@@ -338,29 +343,92 @@ export function PackageDetailClient({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [heroLoaded, setHeroLoaded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<'ALL' | '5' | '4+'>('ALL');
   const minGuests = Math.max(1, pkg.minParty || 1);
   const [partySize, setPartySize] = useState(
     Math.min(pkg.maxParty || 12, Math.max(2, minGuests)),
   );
-  const [selectedCurrency, setSelectedCurrency] = useState<'USD' | 'GBP' | 'PKR'>('USD');
+  const [selectedCurrency, setSelectedCurrency] = useDetectedCurrency();
 
   const activeImage = pkg.images[activeImageIndex] || pkg.images[0];
   const { scrollY, scrollYProgress } = useScroll();
   const heroParallaxY = useTransform(scrollY, [0, 600], [0, 80]);
+
+  const fixedDays =
+    pkg.durationDays && pkg.durationDays >= 1
+      ? pkg.durationDays
+      : pkg.durationHours
+        ? 1
+        : null;
+
+  const addDaysStr = (dateStr: string, offsetDays: number) => {
+    const base = new Date(`${dateStr}T00:00:00`);
+    if (Number.isNaN(base.getTime())) return dateStr;
+    base.setDate(base.getDate() + offsetDays);
+    return base.toISOString().split('T')[0];
+  };
 
   // Tour dates setup (Single or Multi-day)
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowStr = tomorrow.toISOString().split('T')[0];
 
-  const defaultEnd = new Date(tomorrow);
-  if (pkg.durationDays && pkg.durationDays > 1) {
-    defaultEnd.setDate(defaultEnd.getDate() + (pkg.durationDays - 1));
-  }
-  const defaultEndStr = defaultEnd.toISOString().split('T')[0];
+  const defaultEndStr = fixedDays ? addDaysStr(tomorrowStr, fixedDays - 1) : tomorrowStr;
 
   const [startDate, setStartDate] = useState(tomorrowStr);
   const [endDate, setEndDate] = useState(defaultEndStr);
+
+  // Keyboard navigation in fullscreen lightbox
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+      } else if (e.key === 'ArrowRight' && pkg.images.length > 1) {
+        setActiveImageIndex((prev) => (prev + 1) % pkg.images.length);
+      } else if (e.key === 'ArrowLeft' && pkg.images.length > 1) {
+        setActiveImageIndex((prev) => (prev - 1 + pkg.images.length) % pkg.images.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen, pkg.images.length]);
+
+  const handleShare = async () => {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: pkg.title,
+          text: `Explore ${pkg.title} in ${pkg.city.name} on Daastaan-e-Pakistan`,
+          url,
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        toast.success('Tour link copied to clipboard!');
+      }
+    } catch {
+      // User cancelled native share sheet
+    }
+  };
+
+  const filteredReviews = useMemo(() => {
+    const list = Array.isArray(pkg.reviews) ? pkg.reviews : [];
+    if (reviewFilter === '5') return list.filter((r) => r.rating >= 5);
+    if (reviewFilter === '4+') return list.filter((r) => r.rating >= 4);
+    return list;
+  }, [pkg.reviews, reviewFilter]);
+
+  const relatedPackages = useMemo(() => {
+    const others = LAHORE_PACKAGES.filter((item) => item.slug !== pkg.slug);
+    const sameTier = others.filter((item) => item.tier === pkg.tier);
+    const fallback = others.filter((item) => item.tier !== pkg.tier);
+    return [...sameTier, ...fallback].slice(0, 3);
+  }, [pkg.slug, pkg.tier]);
+
+  const bookingHref = `/book/${pkg.slug}?partySize=${partySize}&startDate=${startDate}&endDate=${endDate}&currency=${selectedCurrency}`;
 
   const calcDays = () => {
     if (!startDate || !endDate) return 1;
@@ -516,6 +584,14 @@ export function PackageDetailClient({
                 >
                   <Maximize2 className="w-3.5 h-3.5 text-[#E5C585]" />
                   <span>View Full Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="inline-flex items-center gap-1.5 text-xs text-white/90 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/20 transition cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#E5C585]" />
+                  <span>Share Tour</span>
                 </button>
               </div>
             </motion.div>
@@ -677,12 +753,12 @@ export function PackageDetailClient({
                             {act.title}
                           </h4>
                           {act.estimatedDuration && (
-                            <span className="text-[11px] text-[#FAF6ED]/65 font-medium">
+                            <span className="text-[11px] text-[#FAF6ED]/80 font-medium">
                               ({act.estimatedDuration})
                             </span>
                           )}
                         </div>
-                        <p className="text-xs sm:text-sm text-[#FAF6ED]/80 mt-1 leading-relaxed">
+                        <p className="text-xs sm:text-sm text-[#FAF6ED]/85 mt-1 leading-relaxed">
                           {act.description}
                         </p>
                       </motion.div>
@@ -792,36 +868,67 @@ export function PackageDetailClient({
               viewport={{ once: true, amount: 0.15 }}
               className="bg-black/55 backdrop-blur-2xl rounded-2xl p-6 sm:p-8 border border-white/15 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.55)] space-y-5"
             >
-              <div className="flex items-center justify-between border-b border-white/15 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
                 <h2 className="font-serif text-2xl font-bold text-white">
                   Verified Traveller Reviews
                 </h2>
-                <StarRating rating={pkg.rating} reviewCount={pkg.reviewCount} showNumber size="sm" />
+                <div className="flex items-center gap-3">
+                  <StarRating rating={pkg.rating} reviewCount={pkg.reviewCount} showNumber size="sm" />
+                </div>
               </div>
 
               {Array.isArray(pkg.reviews) && pkg.reviews.length > 0 ? (
                 <div className="space-y-4">
-                  {pkg.reviews.map((rev) => (
-                    <div
-                      key={rev.id}
-                      className="bg-white/10 rounded-xl p-4 border border-white/15 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white">
-                          {rev.customer?.name || 'Verified Traveller'}
-                          {rev.customer?.country ? ` • ${rev.customer.country}` : ''}
-                        </span>
-                        <StarRating rating={rev.rating} showNumber size="sm" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        { id: 'ALL', label: `All (${pkg.reviews.length})` },
+                        { id: '5', label: '5★ Only' },
+                        { id: '4+', label: '4★ & Up' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setReviewFilter(opt.id)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                          reviewFilter === opt.id
+                            ? 'bg-[#E5C585] text-[#0A1F17] border-[#E5C585]'
+                            : 'bg-white/5 text-[#FAF6ED]/85 border-white/15 hover:border-[#E5C585]/60'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredReviews.length === 0 ? (
+                    <p className="text-xs text-[#FAF6ED]/80">
+                      No reviews match this rating filter yet.
+                    </p>
+                  ) : (
+                    filteredReviews.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="bg-white/10 rounded-xl p-4 border border-white/15 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white">
+                            {rev.customer?.name || 'Verified Traveller'}
+                            {rev.customer?.country ? ` • ${rev.customer.country}` : ''}
+                          </span>
+                          <StarRating rating={rev.rating} showNumber size="sm" />
+                        </div>
+                        {rev.title && (
+                          <h4 className="text-xs font-bold text-[#E5C585]">{rev.title}</h4>
+                        )}
+                        <p className="text-xs text-[#FAF6ED]/90 leading-relaxed">{rev.body}</p>
                       </div>
-                      {rev.title && (
-                        <h4 className="text-xs font-bold text-[#E5C585]">{rev.title}</h4>
-                      )}
-                      <p className="text-xs text-[#FAF6ED]/85 leading-relaxed">{rev.body}</p>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               ) : (
-                <p className="text-xs text-[#FAF6ED]/70">
+                <p className="text-xs text-[#FAF6ED]/85">
                   Reviews are published exclusively from verified completed bookings on Daastaan-e-Pakistan.
                 </p>
               )}
@@ -845,7 +952,7 @@ export function PackageDetailClient({
                   <span className="text-[10px] text-gray-400">USD · GBP · PKR</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 bg-[#FAF6ED] p-1 rounded-xl border border-[#B99550]/20">
-                  {(['USD', 'GBP', 'PKR'] as const).map((curr) => (
+                  {(['USD', 'GBP', 'PKR'] as CurrencyCode[]).map((curr) => (
                     <button
                       key={curr}
                       type="button"
@@ -902,7 +1009,9 @@ export function PackageDetailClient({
                       onChange={(e) => {
                         const newStart = e.target.value;
                         setStartDate(newStart);
-                        if (new Date(endDate) < new Date(newStart)) {
+                        if (fixedDays) {
+                          setEndDate(addDaysStr(newStart, fixedDays - 1));
+                        } else if (new Date(endDate) < new Date(newStart)) {
                           setEndDate(newStart);
                         }
                       }}
@@ -910,26 +1019,34 @@ export function PackageDetailClient({
                     />
                   </div>
                   <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-500">End Date</span>
+                    <span className="text-[10px] uppercase font-bold text-gray-500">
+                      End Date {fixedDays ? '(Auto)' : ''}
+                    </span>
                     <input
                       type="date"
                       value={endDate}
                       min={startDate || tomorrowStr}
+                      readOnly={Boolean(fixedDays)}
                       onChange={(e) => {
+                        if (fixedDays) return;
                         const newEnd = e.target.value;
                         if (new Date(newEnd) >= new Date(startDate)) {
                           setEndDate(newEnd);
                         }
                       }}
-                      className="w-full text-xs border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white text-gray-800 focus:outline-none focus:border-[#B99550]"
+                      className={`w-full text-xs border rounded-lg px-2.5 py-1.5 focus:outline-none ${
+                        fixedDays
+                          ? 'border-gray-200 bg-gray-100 text-gray-600 cursor-not-allowed'
+                          : 'border-gray-300 bg-white text-gray-800 focus:border-[#B99550]'
+                      }`}
                     />
                   </div>
                 </div>
 
                 <p className="text-[10px] text-gray-500">
                   {totalDays === 1
-                    ? 'Same-day return itinerary'
-                    : `Multi-day expedition from ${startDate} to ${endDate}`}
+                    ? `Same-day itinerary (${durationText})`
+                    : `Fixed ${totalDays}-day expedition from ${startDate} to ${endDate}`}
                 </p>
               </div>
 
@@ -974,7 +1091,7 @@ export function PackageDetailClient({
 
               {/* Direct Booking CTA with dynamic experience accent */}
               <Link
-                href={`/book/${pkg.slug}?partySize=${partySize}&startDate=${startDate}&endDate=${endDate}&currency=${selectedCurrency}`}
+                href={bookingHref}
                 style={{ background: theme.ctaBg, color: theme.ctaText }}
                 className="w-full py-3.5 px-4 font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-lg hover:shadow-xl hover:brightness-105 transition-all"
               >
@@ -988,10 +1105,60 @@ export function PackageDetailClient({
             </motion.div>
           </div>
         </div>
+
+        {/* Related Experiences Strip */}
+        {relatedPackages.length > 0 && (
+          <section className="mt-14 pt-10 border-t border-white/15 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C585]">
+                  Continue Exploring
+                </p>
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-white mt-1">
+                  You May Also Like
+                </h2>
+              </div>
+              <Link
+                href={`/explore/${pkg.city.slug}`}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5C585] hover:text-white transition-colors"
+              >
+                <span>Browse all {pkg.city.name} tours</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {relatedPackages.map((rel) => (
+                <PackageCard key={rel.slug} pkg={rel} />
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
-      <div className="relative z-20">
+      <div className="relative z-20 pb-20 lg:pb-0">
         <Footer />
+      </div>
+
+      {/* ── Sticky Mobile Reserve Bar ── */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0A1F17]/95 backdrop-blur-xl border-t border-[#B99550]/40 px-4 py-3 shadow-[0_-12px_32px_rgba(0,0,0,0.45)]">
+        <div className="flex items-center justify-between gap-3 max-w-2xl mx-auto">
+          <div className="min-w-0">
+            <div className="font-serif text-lg font-bold text-white leading-tight truncate">
+              {formatPrice(pkg.basePricePkr * partySize, selectedCurrency)}
+            </div>
+            <div className="text-[11px] text-[#FAF6ED]/80 truncate">
+              {partySize} {partySize === 1 ? 'guest' : 'guests'} · {durationText}
+            </div>
+          </div>
+          <Link
+            href={bookingHref}
+            style={{ background: theme.ctaBg, color: theme.ctaText }}
+            className="shrink-0 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-lg"
+          >
+            <span>Reserve Now</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
 
       {/* ── Fullscreen Photo Lightbox ── */}
@@ -1002,8 +1169,11 @@ export function PackageDetailClient({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setLightboxOpen(false)}
-            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8"
+            className="fixed inset-0 z-50 bg-black/92 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8"
           >
+            <div className="absolute top-6 left-6 px-3 py-1.5 rounded-full bg-white/10 text-xs font-semibold text-white border border-white/15">
+              {activeImageIndex + 1} / {pkg.images.length}
+            </div>
             <button
               type="button"
               onClick={() => setLightboxOpen(false)}
@@ -1012,14 +1182,42 @@ export function PackageDetailClient({
             >
               <X className="w-5 h-5" />
             </button>
+            {pkg.images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveImageIndex((prev) => (prev - 1 + pkg.images.length) % pkg.images.length);
+                  }}
+                  className="absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer"
+                  aria-label="Previous photo"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveImageIndex((prev) => (prev + 1) % pkg.images.length);
+                  }}
+                  className="absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer"
+                  aria-label="Next photo"
+                >
+                  <ChevronRight className="w-6 h-6" />
+                </button>
+              </>
+            )}
             <motion.img
+              key={activeImage}
               initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.94, opacity: 0 }}
-              transition={{ duration: 0.3 }}
+              transition={{ duration: 0.25 }}
               src={activeImage}
-              alt={pkg.title}
-              className="max-w-full max-h-[88vh] rounded-2xl object-contain shadow-2xl border border-white/15"
+              alt={`${pkg.title} photo ${activeImageIndex + 1}`}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl border border-white/15"
             />
           </motion.div>
         )}

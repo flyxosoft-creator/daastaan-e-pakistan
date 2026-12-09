@@ -2,16 +2,34 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Mail, ArrowRight, Shield, Heart, MapPin, Phone, Instagram, Facebook, Twitter, User } from 'lucide-react';
+import { useDetectedCurrency } from '@/lib/use-detected-currency';
+import type { CurrencyCode } from '@/lib/currency';
 
 export function Footer() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [gdprConsent, setGdprConsent] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [subscribing, setSubscribing] = useState(false);
   const [subscribeError, setSubscribeError] = useState<string | null>(null);
-  const [selectedCurrency, setSelectedCurrency] = useState('PKR');
-  const [selectedCity, setSelectedCity] = useState('Lahore');
+  const [selectedCurrency, setSelectedCurrency] = useDetectedCurrency();
+  const [selectedCity, setSelectedCity] = useState('lahore');
+
+  const handleCitySelect = (slug: string) => {
+    setSelectedCity(slug);
+    try {
+      localStorage.setItem('dep_preferred_city', slug);
+    } catch {}
+    if (slug === 'lahore' || slug === 'islamabad') {
+      router.push(`/explore/${slug}`);
+    } else if (slug) {
+      router.push(`/explore?city=${encodeURIComponent(slug)}`);
+    } else {
+      router.push('/explore');
+    }
+  };
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,14 +89,14 @@ export function Footer() {
             <div className="relative">
               <select
                 value={selectedCity}
-                onChange={(e) => setSelectedCity(e.target.value)}
+                onChange={(e) => handleCitySelect(e.target.value)}
                 className="bg-white/8 border border-white/15 hover:border-[#B99550]/60 rounded-full px-3.5 py-1.5 text-xs text-white/90 focus:outline-none focus:border-[#B99550] cursor-pointer backdrop-blur-sm transition-colors"
                 aria-label="Select Destination City"
               >
-                <option value="Lahore" className="text-gray-900">📍 Lahore Tours</option>
-                <option value="Islamabad" className="text-gray-900">📍 Islamabad Tours</option>
-                <option value="Hunza" className="text-gray-900">🏔️ Hunza & Gilgit</option>
-                <option value="Karachi" className="text-gray-900">🌊 Karachi Tours</option>
+                <option value="lahore" className="text-gray-900">Lahore Tours</option>
+                <option value="islamabad" className="text-gray-900">Islamabad Tours</option>
+                <option value="northern-pakistan" className="text-gray-900">Northern Pakistan</option>
+                <option value="karachi" className="text-gray-900">Karachi Tours</option>
               </select>
             </div>
 
@@ -86,13 +104,13 @@ export function Footer() {
             <div className="relative">
               <select
                 value={selectedCurrency}
-                onChange={(e) => setSelectedCurrency(e.target.value)}
+                onChange={(e) => setSelectedCurrency(e.target.value as CurrencyCode)}
                 className="bg-white/8 border border-white/15 hover:border-[#B99550]/60 rounded-full px-3 py-1.5 text-xs text-white/90 focus:outline-none focus:border-[#B99550] cursor-pointer backdrop-blur-sm transition-colors"
                 aria-label="Select Currency"
               >
-                <option value="PKR" className="text-gray-900">PKR (₨)</option>
                 <option value="USD" className="text-gray-900">USD ($)</option>
                 <option value="GBP" className="text-gray-900">GBP (£)</option>
+                <option value="PKR" className="text-gray-900">PKR (₨)</option>
               </select>
             </div>
           </div>
@@ -178,8 +196,8 @@ export function Footer() {
               {[
                 { label: 'Lahore (Walled City)', href: '/explore/lahore' },
                 { label: 'Islamabad & Margalla', href: '/explore/islamabad' },
-                { label: 'Hunza & Gilgit-Baltistan', href: '/explore?region=northern' },
-                { label: 'Karachi & Coastal Trails', href: '/explore?region=coastal' },
+                { label: 'Hunza & Gilgit-Baltistan', href: '/explore?city=northern-pakistan' },
+                { label: 'Karachi & Coastal Trails', href: '/explore?city=karachi' },
                 { label: 'All Tours & Packages', href: '/explore' },
               ].map(({ label, href }) => (
                 <li key={label}>

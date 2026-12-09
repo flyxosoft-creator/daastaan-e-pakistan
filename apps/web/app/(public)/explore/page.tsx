@@ -8,7 +8,7 @@ import { PackageCard, PackageCardData } from '@/components/catalog/package-card'
 import { FilterSidebar, FilterState } from '@/components/catalog/filter-sidebar';
 import { LAHORE_PACKAGES } from '@/lib/lahore-packages';
 import { PackageTier } from '@dep/shared';
-import { Compass, Sparkles, Search, X, MapPin } from 'lucide-react';
+import { Compass, Sparkles, Search, X, MapPin, SlidersHorizontal } from 'lucide-react';
 
 // Comprehensive catalog packages covering all key destinations
 const SAMPLE_PACKAGES: PackageCardData[] = [
@@ -162,18 +162,22 @@ function ExploreContent() {
   // Read initial filter values from URL query parameters
   const initialCity = searchParams?.get('city') || '';
   const initialTier = searchParams?.get('tier') || '';
+  const initialDuration = searchParams?.get('duration') || '';
+  const initialGroupSize = searchParams?.get('groupSize') || '';
   const initialSearch = searchParams?.get('search') || '';
   const initialSort = searchParams?.get('sort') || 'popular';
 
   const [filters, setFilters] = useState<FilterState>({
     city: initialCity,
     tier: initialTier,
-    duration: '',
-    groupSize: '',
+    duration: initialDuration,
+    groupSize: initialGroupSize,
   });
 
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [sortBy, setSortBy] = useState(initialSort);
+  const [visibleCount, setVisibleCount] = useState(12);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [catalogPackages, setCatalogPackages] = useState<PackageCardData[]>(SAMPLE_PACKAGES);
 
   // Hydrate catalog from live NestJS API when configured
@@ -183,7 +187,11 @@ function ExploreContent() {
     fetch(`${apiUrl}/packages?limit=60`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
-        const list = Array.isArray(json?.data?.items)
+        const list = Array.isArray(json?.packages)
+          ? json.packages
+          : Array.isArray(json?.data?.packages)
+          ? json.data.packages
+          : Array.isArray(json?.data?.items)
           ? json.data.items
           : Array.isArray(json?.data)
           ? json.data
@@ -204,10 +212,16 @@ function ExploreContent() {
     if (searchParams) {
       const c = searchParams.get('city');
       const t = searchParams.get('tier');
+      const d = searchParams.get('duration');
+      const g = searchParams.get('groupSize');
       const s = searchParams.get('search');
-      if (c !== null && c !== filters.city) setFilters((prev) => ({ ...prev, city: c }));
-      if (t !== null && t !== filters.tier) setFilters((prev) => ({ ...prev, tier: t }));
-      if (s !== null && s !== searchQuery) setSearchQuery(s);
+      setFilters((prev) => ({
+        city: c !== null ? c : prev.city,
+        tier: t !== null ? t : prev.tier,
+        duration: d !== null ? d : prev.duration,
+        groupSize: g !== null ? g : prev.groupSize,
+      }));
+      if (s !== null) setSearchQuery(s);
     }
   }, [searchParams]);
 
@@ -216,6 +230,8 @@ function ExploreContent() {
     const params = new URLSearchParams();
     if (newFilters.city) params.set('city', newFilters.city);
     if (newFilters.tier) params.set('tier', newFilters.tier);
+    if (newFilters.duration) params.set('duration', newFilters.duration);
+    if (newFilters.groupSize) params.set('groupSize', newFilters.groupSize);
     if (newSearch) params.set('search', newSearch);
     if (newSort && newSort !== 'popular') params.set('sort', newSort);
 
@@ -226,11 +242,13 @@ function ExploreContent() {
 
   const handleFilterChange = (newFilters: FilterState) => {
     setFilters(newFilters);
+    setVisibleCount(12);
     updateUrl(newFilters, searchQuery, sortBy);
   };
 
   const handleSearchChange = (query: string) => {
     setSearchQuery(query);
+    setVisibleCount(12);
     updateUrl(filters, query, sortBy);
   };
 
@@ -244,13 +262,30 @@ function ExploreContent() {
     setFilters(emptyFilters);
     setSearchQuery('');
     setSortBy('popular');
+    setVisibleCount(12);
     router.replace('/explore');
   };
 
-  // Filter packages
+  // Filter packages across city, tier, duration, group size, and search
   const filteredPackages = catalogPackages.filter((pkg) => {
     if (filters.city && pkg.city.slug !== filters.city) return false;
     if (filters.tier && pkg.tier !== filters.tier) return false;
+
+    if (filters.duration) {
+      const days = pkg.durationDays || 0;
+      const hours = pkg.durationHours || 0;
+      if (filters.duration === 'half-day' && (days >= 1 || hours > 4)) return false;
+      if (filters.duration === 'full-day' && (days > 1 || (days === 0 && hours <= 4))) return false;
+      if (filters.duration === 'multi-day' && days < 2) return false;
+    }
+
+    if (filters.groupSize) {
+      const minP = pkg.minParty || 1;
+      const maxP = pkg.maxParty || 12;
+      if (filters.groupSize === 'solo' && minP > 2) return false;
+      if (filters.groupSize === 'small' && (maxP < 3 || minP > 6)) return false;
+      if (filters.groupSize === 'large' && maxP < 7) return false;
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -263,9 +298,13 @@ function ExploreContent() {
     return true;
   }).sort((a, b) => {
     if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
-    if (sortBy === 'newest') return parseInt(b.id) - parseInt(a.id);
+    if (sortBy === 'newest') return String(b.id).localeCompare(String(a.id), undefined, { numeric: true });
     return (b.reviewCount || 0) - (a.reviewCount || 0); // popular default
   });
+
+  const activeFilterCount =
+    [filters.city, filters.tier, filters.duration, filters.groupSize].filter(Boolean).length;
+  const visiblePackages = filteredPackages.slice(0, visibleCount);
 
   return (
     <div className="min-h-screen bg-[#FAF6ED] bg-tech-grid flex flex-col font-sans">
@@ -294,14 +333,44 @@ function ExploreContent() {
       {/* Main Content Area - End-to-End Full Width Layout */}
       <main className="w-full px-4 sm:px-8 md:px-12 lg:px-16 xl:px-20 py-10 sm:py-14 flex-1 bg-[#FAF6ED] bg-tech-grid">
         <div className="grid grid-cols-1 lg:grid-cols-4 xl:grid-cols-5 gap-8 items-start">
-          {/* Filters Sidebar */}
-          <div className="lg:col-span-1 xl:col-span-1 sticky top-24">
+          {/* Filters Sidebar — Desktop sticky; Mobile collapsible drawer */}
+          <div className="hidden lg:block lg:col-span-1 xl:col-span-1 sticky top-24">
             <FilterSidebar
               filters={filters}
               onChange={handleFilterChange}
               onReset={handleResetFilters}
             />
           </div>
+
+          {mobileFiltersOpen && (
+            <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end">
+              <div className="w-full max-w-sm bg-[#FAF6ED] h-full overflow-y-auto p-4 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between px-1">
+                  <span className="font-serif text-lg font-bold text-[#123C2D]">Filter Experiences</span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen(false)}
+                    className="p-2 rounded-full bg-white border border-gray-200 text-gray-700"
+                    aria-label="Close filters"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <FilterSidebar
+                  filters={filters}
+                  onChange={handleFilterChange}
+                  onReset={handleResetFilters}
+                />
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen(false)}
+                  className="w-full py-3 rounded-xl bg-[#123C2D] text-[#FAF6ED] text-xs font-bold"
+                >
+                  Show {filteredPackages.length} Experiences
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Results Grid */}
           <div className="lg:col-span-3 xl:col-span-4 space-y-6">
@@ -327,8 +396,17 @@ function ExploreContent() {
                 )}
               </div>
 
-              {/* Status and Sort */}
-              <div className="flex items-center justify-between sm:justify-end gap-3">
+              {/* Status, Mobile Filter Trigger, and Sort */}
+              <div className="flex items-center justify-between sm:justify-end gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen(true)}
+                  className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123C2D] text-[#FAF6ED] text-xs font-bold"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#E5C585]" />
+                  <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                </button>
+
                 <span className="text-xs text-gray-600 font-medium">
                   <strong className="text-[#123C2D] font-bold">{filteredPackages.length}</strong> tours available
                 </span>
@@ -348,12 +426,81 @@ function ExploreContent() {
               </div>
             </div>
 
+            {/* Active Removable Filter Chips */}
+            {(activeFilterCount > 0 || searchQuery.trim()) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {filters.city && (
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange({ ...filters, city: '' })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#123C2D] text-[#FAF6ED] text-xs font-semibold cursor-pointer"
+                  >
+                    <span>City: {filters.city}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filters.tier && (
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange({ ...filters, tier: '' })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#123C2D] text-[#FAF6ED] text-xs font-semibold cursor-pointer"
+                  >
+                    <span>Category: {filters.tier}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filters.duration && (
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange({ ...filters, duration: '' })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#123C2D] text-[#FAF6ED] text-xs font-semibold cursor-pointer"
+                  >
+                    <span>Duration: {filters.duration}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filters.groupSize && (
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange({ ...filters, groupSize: '' })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#123C2D] text-[#FAF6ED] text-xs font-semibold cursor-pointer"
+                  >
+                    <span>Group: {filters.groupSize}</span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="text-xs font-bold text-[#B99550] hover:underline px-2 cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
             {/* Packages Grid - All Uniform Cards */}
-            {filteredPackages.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
-                {filteredPackages.map((pkg) => (
-                  <PackageCard key={pkg.id} pkg={pkg} />
-                ))}
+            {visiblePackages.length > 0 ? (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
+                  {visiblePackages.map((pkg) => (
+                    <PackageCard key={pkg.id} pkg={pkg} />
+                  ))}
+                </div>
+
+                {visibleCount < filteredPackages.length && (
+                  <div className="text-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((prev) => prev + 12)}
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white border border-[#B99550]/50 text-[#123C2D] hover:bg-[#123C2D] hover:text-[#FAF6ED] text-xs font-bold shadow-xs transition cursor-pointer"
+                    >
+                      <span>
+                        Load More Tours ({filteredPackages.length - visibleCount} remaining)
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               /* Smart Zero-State Recovery Card */

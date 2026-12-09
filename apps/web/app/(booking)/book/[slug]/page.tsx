@@ -113,6 +113,89 @@ export default function BookTourPage({
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  const draftStorageKey = `dep_booking_draft_${resolvedParams.slug}`;
+
+  // Restore saved booking draft (e.g. after returning from Sign In / Sign Up)
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(draftStorageKey);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (!paramStartDate && draft.startDate) setStartDate(draft.startDate);
+        if (!paramEndDate && draft.endDate) setEndDate(draft.endDate);
+        if (draft.selectedTimeSlot) setSelectedTimeSlot(draft.selectedTimeSlot);
+        if (!searchParams?.get('partySize') && typeof draft.partySize === 'number') {
+          setPartySize(draft.partySize);
+        }
+        if (draft.selectedGuideId !== undefined) setSelectedGuideId(draft.selectedGuideId);
+        if (draft.genderPreference) setGenderPreference(draft.genderPreference);
+        if (Array.isArray(draft.selectedAddOnIds)) setSelectedAddOnIds(draft.selectedAddOnIds);
+        if (typeof draft.safetyLayerActive === 'boolean') setSafetyLayerActive(draft.safetyLayerActive);
+        if (draft.emergencyContact) setEmergencyContact(draft.emergencyContact);
+        if (typeof draft.pickupLocation === 'string') setPickupLocation(draft.pickupLocation);
+        if (typeof draft.specialRequests === 'string') setSpecialRequests(draft.specialRequests);
+        if (typeof draft.promoCode === 'string') setPromoCode(draft.promoCode);
+        if (
+          !paramStartDate &&
+          typeof draft.currentStep === 'number' &&
+          draft.currentStep >= 1 &&
+          draft.currentStep <= 4
+        ) {
+          setCurrentStep(draft.currentStep);
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    } finally {
+      setDraftHydrated(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftStorageKey]);
+
+  // Persist draft automatically so signing in mid-checkout never loses progress
+  useEffect(() => {
+    if (!draftHydrated) return;
+    try {
+      sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          currentStep,
+          startDate,
+          endDate,
+          selectedTimeSlot,
+          partySize,
+          selectedGuideId,
+          genderPreference,
+          selectedAddOnIds,
+          safetyLayerActive,
+          emergencyContact,
+          pickupLocation,
+          specialRequests,
+          promoCode,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftHydrated,
+    draftStorageKey,
+    currentStep,
+    startDate,
+    endDate,
+    selectedTimeSlot,
+    partySize,
+    selectedGuideId,
+    genderPreference,
+    selectedAddOnIds,
+    safetyLayerActive,
+    emergencyContact,
+    pickupLocation,
+    specialRequests,
+    promoCode,
+  ]);
 
   // Load package from live API
   useEffect(() => {
@@ -144,6 +227,21 @@ export default function BookTourPage({
       cancelled = true;
     };
   }, [resolvedParams.slug]);
+
+  // Keep endDate automatically synchronized for fixed-duration tours
+  useEffect(() => {
+    const fixedDays =
+      pkg?.durationDays && pkg.durationDays >= 1
+        ? pkg.durationDays
+        : pkg?.durationHours
+          ? 1
+          : null;
+    if (!fixedDays || !startDate) return;
+    const base = new Date(`${startDate}T00:00:00`);
+    if (Number.isNaN(base.getTime())) return;
+    base.setDate(base.getDate() + (fixedDays - 1));
+    setEndDate(base.toISOString().split('T')[0]);
+  }, [pkg?.durationDays, pkg?.durationHours, startDate]);
 
   // Load live available guides whenever package city, startDate, or gender preference changes
   useEffect(() => {
@@ -196,9 +294,16 @@ export default function BookTourPage({
   const packageTitle = pkg?.title || 'Loading Experience...';
   const cityName = pkg?.city?.name || 'Pakistan';
   const basePricePkr = pkg?.basePricePkr || 0;
+  const minParty = Math.max(1, pkg?.minParty || 1);
   const maxParty = pkg?.maxParty || 8;
+  const fixedDurationDays =
+    pkg?.durationDays && pkg.durationDays >= 1
+      ? pkg.durationDays
+      : pkg?.durationHours
+        ? 1
+        : null;
   const durationText = pkg?.durationDays
-    ? `${pkg.durationDays} Days`
+    ? `${pkg.durationDays} ${pkg.durationDays === 1 ? 'Day' : 'Days'}`
     : pkg?.durationHours
       ? `${pkg.durationHours} Hours`
       : 'Flexible';
@@ -295,7 +400,7 @@ export default function BookTourPage({
       return;
     }
     if (!isAuthenticated || !apiToken) {
-      router.push(`/login?redirect=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`);
+      router.push(`/login?callbackUrl=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`);
       return;
     }
 
@@ -356,6 +461,10 @@ export default function BookTourPage({
         safetyTrackingToken: `token_${booking.id}`,
         hasReviewed: false,
       });
+
+      try {
+        sessionStorage.removeItem(draftStorageKey);
+      } catch {}
 
       if (selectedGateway === 'SAFEPAY') {
         const spRes = await fetch('/api/payments/safepay/init', {
@@ -457,7 +566,15 @@ export default function BookTourPage({
               const isPast = currentStep > s.num;
               const isCurrent = currentStep === s.num;
               return (
-                <div key={s.num} className="space-y-1.5">
+                <button
+                  key={s.num}
+                  type="button"
+                  disabled={!isPast}
+                  onClick={() => {
+                    if (isPast) setCurrentStep(s.num);
+                  }}
+                  className={`space-y-1.5 text-left ${isPast ? 'cursor-pointer group' : 'cursor-default'}`}
+                >
                   <div
                     className={`h-1.5 rounded-full transition-all duration-300 ${
                       isPast || isCurrent ? 'bg-[#B99550]' : 'bg-white/20'
@@ -477,13 +594,17 @@ export default function BookTourPage({
                     </span>
                     <span
                       className={`hidden sm:inline font-semibold text-[11px] ${
-                        isCurrent ? 'text-[#B99550]' : 'text-gray-300'
+                        isCurrent
+                          ? 'text-[#B99550]'
+                          : isPast
+                            ? 'text-gray-200 group-hover:text-white'
+                            : 'text-gray-300'
                       }`}
                     >
                       {s.label}
                     </span>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -494,14 +615,22 @@ export default function BookTourPage({
         {!isAuthenticated && (
           <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
             <span>
-              <strong>Sign in required for checkout:</strong> Log in to lock your guide slot and receive your verifiable booking receipt.
+              <strong>Sign in required to complete checkout:</strong> Your dates, guide, and add-on selections are automatically saved while you sign in or create an account.
             </span>
-            <Link
-              href={`/login?redirect=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`}
-              className="px-4 py-2 rounded-xl bg-[#123C2D] text-[#FAF6ED] font-bold self-start sm:self-auto"
-            >
-              Sign In to Continue
-            </Link>
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              <Link
+                href={`/login?callbackUrl=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`}
+                className="px-4 py-2 rounded-xl bg-[#123C2D] text-[#FAF6ED] font-bold hover:bg-[#1a5540] transition"
+              >
+                Sign In
+              </Link>
+              <Link
+                href={`/signup?callbackUrl=${encodeURIComponent(`/book/${resolvedParams.slug}`)}`}
+                className="px-4 py-2 rounded-xl bg-white border border-[#123C2D]/30 text-[#123C2D] font-bold hover:bg-amber-100/60 transition"
+              >
+                Create Account
+              </Link>
+            </div>
           </div>
         )}
 
@@ -526,8 +655,10 @@ export default function BookTourPage({
                     onSelectTimeSlot={setSelectedTimeSlot}
                     partySize={partySize}
                     onSelectPartySize={setPartySize}
+                    minParty={minParty}
                     maxParty={maxParty}
                     durationText={durationText}
+                    fixedDurationDays={fixedDurationDays}
                   />
                 )}
 

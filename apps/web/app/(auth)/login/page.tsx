@@ -9,7 +9,12 @@ import { useAuth } from '@/lib/auth-context';
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams?.get('callbackUrl') || '/dashboard';
+  const rawCallback =
+    searchParams?.get('callbackUrl') || searchParams?.get('redirect') || '/dashboard';
+  const callbackUrl =
+    rawCallback.startsWith('/') && !rawCallback.startsWith('//')
+      ? rawCallback
+      : '/dashboard';
   const { login, loginWithGoogle } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -34,7 +39,7 @@ function LoginContent() {
     setLoading(true);
     setError('');
     try {
-      await loginWithGoogle();
+      await loginWithGoogle(callbackUrl);
     } catch {
       setError('Google sign in failed. Please try again.');
       setLoading(false);
@@ -47,7 +52,7 @@ function LoginContent() {
     setError('');
 
     try {
-      await login(email, password);
+      await login(email, password, rememberMe);
       router.push(callbackUrl);
     } catch (err: any) {
       setError(err?.message || 'Invalid email or password. Please try again.');
@@ -215,7 +220,7 @@ function LoginContent() {
           <div className="text-center pt-2 border-t border-gray-100">
             <span className="text-xs text-gray-600">Don&apos;t have an account yet? </span>
             <Link
-              href={`/signup${callbackUrl !== '/explore' ? `?callbackUrl=${encodeURIComponent(callbackUrl)}` : ''}`}
+              href={`/signup${callbackUrl !== '/dashboard' ? `?callbackUrl=${encodeURIComponent(callbackUrl)}` : ''}`}
               className="text-xs font-bold text-[#123C2D] hover:text-[#B99550]"
             >
               Create Account

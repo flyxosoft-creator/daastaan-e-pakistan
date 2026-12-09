@@ -69,6 +69,7 @@ function DashboardContent() {
   const {
     user,
     isAuthenticated,
+    isLoading,
     reservations,
     updateProfile,
     updateEmergencyContact,
@@ -189,6 +190,57 @@ END:VCALENDAR`;
   const primaryUpcoming = upcomingReservations[0];
   const secondaryUpcoming = upcomingReservations.slice(1);
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex flex-col font-sans">
+        <Header />
+        <main className="flex-1 flex flex-col items-center justify-center py-28 gap-3">
+          <div className="animate-spin w-8 h-8 border-2 border-[#123C2D] border-t-transparent rounded-full" />
+          <p className="text-xs text-stone-500 font-medium">Loading your travel dashboard...</p>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || !user) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#FAF7F2] via-[#F4EFE6] to-[#EFE8DC] flex flex-col font-sans">
+        <Header />
+        <main className="flex-1 flex items-center justify-center px-4 py-20">
+          <div className="max-w-md w-full bg-white/90 backdrop-blur-xl rounded-3xl p-8 border border-[#B99550]/35 shadow-xl text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl bg-[#123C2D] text-[#D4AF6E] flex items-center justify-center mx-auto shadow-md">
+              <Lock className="w-7 h-7" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="font-serif text-2xl font-bold text-[#123C2D]">
+                Sign In to Your Travel Dashboard
+              </h1>
+              <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                Access your booked itineraries, Universal Safety SOS links, encrypted emergency contacts, and verified invoices.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <Link
+                href="/login?callbackUrl=%2Fdashboard"
+                className="flex-1 py-3 px-4 rounded-xl bg-[#123C2D] hover:bg-[#1a5540] text-[#FAF6ED] text-xs font-bold transition shadow-md"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/signup?callbackUrl=%2Fdashboard"
+                className="flex-1 py-3 px-4 rounded-xl bg-[#FAF6ED] border border-[#B99550]/40 hover:border-[#B99550] text-[#123C2D] text-xs font-bold transition"
+              >
+                Create Account
+              </Link>
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#FAF7F2] via-[#F4EFE6] to-[#EFE8DC] text-stone-900 font-sans flex flex-col antialiased selection:bg-[#B99550]/20 selection:text-[#123C2D] relative overflow-x-hidden">
       
@@ -237,9 +289,9 @@ END:VCALENDAR`;
 
                 <div className="min-w-0 flex-1">
                   <h2 className="text-lg font-serif font-bold text-[#123C2D] truncate">
-                    {user?.name || 'Dr. Zoya Khan'}
+                    {user.name}
                   </h2>
-                  <p className="text-xs text-stone-500 truncate">{user?.email || 'traveller@daastaan.com'}</p>
+                  <p className="text-xs text-stone-500 truncate">{user.email}</p>
                   
                   <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full backdrop-blur-md bg-gradient-to-r from-[#123C2D]/10 to-[#B99550]/15 border border-[#B99550]/30 text-[#123C2D] text-[10px] font-semibold tracking-wider uppercase">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#B99550] animate-pulse" />
@@ -1165,9 +1217,9 @@ END:VCALENDAR`;
                 <div>
                   <span className="text-[10px] uppercase font-bold text-stone-400 tracking-wider block">BILLED TO</span>
                   <span className="font-semibold text-stone-800 text-xs block mt-0.5">
-                    {user?.name || 'Dr. Zoya Khan'}
+                    {user.name}
                   </span>
-                  <span className="text-[11px] text-stone-500 block">{user?.email || 'traveller@daastaan.com'}</span>
+                  <span className="text-[11px] text-stone-500 block">{user.email}</span>
                 </div>
 
                 <div>

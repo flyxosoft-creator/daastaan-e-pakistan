@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { useDetectedCurrency } from '@/lib/use-detected-currency';
+import type { CurrencyCode } from '@/lib/currency';
 import {
   Menu,
   X,
@@ -27,10 +29,34 @@ export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [selectedCity, setSelectedCity] = useState('');
+  const [currency, setCurrency] = useDetectedCurrency();
   const pathname = usePathname();
+  const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
   const accountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const savedCity = localStorage.getItem('dep_preferred_city');
+      if (savedCity) setSelectedCity(savedCity);
+    } catch {}
+  }, []);
+
+  const handleHeaderCityChange = (slug: string) => {
+    setSelectedCity(slug);
+    try {
+      if (slug) localStorage.setItem('dep_preferred_city', slug);
+      else localStorage.removeItem('dep_preferred_city');
+    } catch {}
+    if (slug === 'lahore' || slug === 'islamabad') {
+      router.push(`/explore/${slug}`);
+    } else if (slug) {
+      router.push(`/explore?city=${encodeURIComponent(slug)}`);
+    } else {
+      router.push('/explore');
+    }
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -64,9 +90,9 @@ export function Header() {
         className={`h-[1.5px] w-full transition-opacity duration-500 ${isScrolled ? 'opacity-100' : 'opacity-40'}`}
         style={{ background: 'linear-gradient(90deg, transparent 0%, #B99550 20%, #D4AF6E 50%, #B99550 80%, transparent 100%)' }}
       />
-      {/* ─── Light Subtle Top Utility Bar ────────────────────────────── */}
-      <div className="bg-[#F3ECE0] text-gray-700 text-[11px] sm:text-xs border-b border-[#E8DFD0] py-1.5 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
+      {/* ─── Light Subtle Top Utility Bar (Desktop/Tablet) ───────────── */}
+      <div className="hidden sm:block bg-[#F3ECE0] text-gray-700 text-[11px] sm:text-xs border-b border-[#E8DFD0] py-1.5 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           {/* Left: Contact Info */}
           <div className="flex items-center space-x-3 sm:space-x-5">
             <a
@@ -75,7 +101,6 @@ export function Header() {
             >
               <Mail className="w-3.5 h-3.5 text-[#B99550]" />
               <span className="hidden sm:inline">info@daastaanpakistan.com</span>
-              <span className="sm:hidden">Email</span>
             </a>
             <span className="text-gray-300">|</span>
             <a
@@ -84,13 +109,35 @@ export function Header() {
             >
               <Phone className="w-3.5 h-3.5 text-[#B99550]" />
               <span>+92 332 4541952</span>
-              <span className="hidden md:inline">| +92 300 8492551</span>
             </a>
           </div>
 
-          {/* Right: Socials */}
-          <div className="flex items-center space-x-3 sm:space-x-4">
-            <div className="flex items-center space-x-2">
+          {/* Right: City Picker, Currency Switcher & Socials */}
+          <div className="flex items-center space-x-3">
+            <select
+              value={selectedCity}
+              onChange={(e) => handleHeaderCityChange(e.target.value)}
+              aria-label="Choose Destination City"
+              className="bg-white/80 border border-[#D9CEBC] rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-[#123C2D] focus:outline-none focus:border-[#B99550] cursor-pointer"
+            >
+              <option value="">All Cities</option>
+              <option value="lahore">Lahore</option>
+              <option value="islamabad">Islamabad</option>
+              <option value="northern-pakistan">Northern Pakistan</option>
+            </select>
+
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              aria-label="Choose Display Currency"
+              className="bg-white/80 border border-[#D9CEBC] rounded-full px-2.5 py-0.5 text-[11px] font-bold text-[#123C2D] focus:outline-none focus:border-[#B99550] cursor-pointer"
+            >
+              <option value="USD">USD ($)</option>
+              <option value="GBP">GBP (£)</option>
+              <option value="PKR">PKR (₨)</option>
+            </select>
+
+            <div className="hidden md:flex items-center space-x-1.5 pl-1 border-l border-[#D9CEBC]">
               <a
                 href="https://instagram.com"
                 target="_blank"
@@ -129,11 +176,12 @@ export function Header() {
           {/* Desktop Nav Items - Clean, Uncluttered, Essential */}
           <nav className="hidden lg:flex items-center space-x-6 xl:space-x-8 text-xs xl:text-sm font-semibold tracking-wider text-gray-700">
             {[
-              { label: 'DESTINATIONS', href: '/explore', match: (p: string) => p === '/explore' && !p.includes('experiences') },
-              { label: 'ACTIVITIES',   href: '/activities', match: (p: string) => p === '/activities' },
-              { label: 'EXPERIENCES',  href: '/explore?type=experiences', match: () => false },
-              { label: 'UNIVERSAL SAFETY', href: '/safety-guide', match: (p: string) => p === '/safety-guide' },
-              { label: 'ABOUT',   href: '/about',   match: (p: string) => p === '/about' },
+              { label: 'EXPLORE', href: '/explore', match: (p: string) => p.startsWith('/explore') },
+              { label: 'ACTIVITIES', href: '/activities', match: (p: string) => p === '/activities' },
+              { label: 'STORIES', href: '/blog', match: (p: string) => p.startsWith('/blog') },
+              { label: 'TRAVEL GUIDE', href: '/travel-guide', match: (p: string) => p === '/travel-guide' },
+              { label: 'SAFETY', href: '/safety-guide', match: (p: string) => p === '/safety-guide' },
+              { label: 'ABOUT', href: '/about', match: (p: string) => p === '/about' || p === '/story' || p === '/vision' },
               { label: 'CONTACT', href: '/contact', match: (p: string) => p === '/contact' },
             ].map(({ label, href, match }) => {
               const active = match(pathname);
@@ -354,12 +402,39 @@ export function Header() {
             </div>
           )}
 
+          <div className="grid grid-cols-2 gap-2 pb-2 border-b border-[#E8DFD0]">
+            <select
+              value={selectedCity}
+              onChange={(e) => {
+                setMobileMenuOpen(false);
+                handleHeaderCityChange(e.target.value);
+              }}
+              aria-label="Destination City"
+              className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-[#123C2D]"
+            >
+              <option value="">All Cities</option>
+              <option value="lahore">Lahore</option>
+              <option value="islamabad">Islamabad</option>
+              <option value="northern-pakistan">Northern Pakistan</option>
+            </select>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              aria-label="Currency"
+              className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-[#123C2D]"
+            >
+              <option value="USD">USD ($)</option>
+              <option value="GBP">GBP (£)</option>
+              <option value="PKR">PKR (₨)</option>
+            </select>
+          </div>
+
           <Link
             href="/explore"
             onClick={() => setMobileMenuOpen(false)}
             className="block text-[#123C2D] font-bold text-sm py-1"
           >
-            DESTINATIONS
+            EXPLORE TOURS
           </Link>
           <Link
             href="/activities"
@@ -369,11 +444,18 @@ export function Header() {
             ACTIVITIES
           </Link>
           <Link
-            href="/explore?type=experiences"
+            href="/blog"
             onClick={() => setMobileMenuOpen(false)}
             className="block text-gray-700 font-semibold text-sm py-1 hover:text-[#123C2D]"
           >
-            EXPERIENCES
+            STORIES &amp; JOURNAL
+          </Link>
+          <Link
+            href="/travel-guide"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-700 font-semibold text-sm py-1 hover:text-[#123C2D]"
+          >
+            TRAVEL GUIDE
           </Link>
           <Link
             href="/safety-guide"

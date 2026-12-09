@@ -108,9 +108,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   reservations: Reservation[];
-  login: (email: string, pass: string) => Promise<boolean>;
-  loginWithGoogle: () => Promise<boolean>;
-  signup: (name: string, email: string, pass: string) => Promise<boolean>;
+  login: (email: string, pass: string, rememberMe?: boolean) => Promise<boolean>;
+  loginWithGoogle: (callbackUrl?: string) => Promise<boolean>;
+  signup: (name: string, email: string, pass: string, referralCode?: string) => Promise<boolean>;
   logout: () => void;
   updateProfile: (updated: Partial<UserProfile>) => Promise<void>;
   updateEmergencyContact: (contact: NonNullable<UserProfile['emergencyContact']>) => Promise<void>;
@@ -345,10 +345,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [session, persistToken, persistUser, hydrateFromBackend]);
 
-  const loginWithGoogle = async (): Promise<boolean> => {
+  const loginWithGoogle = async (callbackUrl = '/dashboard'): Promise<boolean> => {
     setIsLoading(true);
     try {
-      await nextAuthSignIn('google', { callbackUrl: '/dashboard' });
+      await nextAuthSignIn('google', { callbackUrl: callbackUrl || '/dashboard' });
       return true;
     } catch {
       setIsLoading(false);
@@ -356,7 +356,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  const login = async (email: string, password: string, rememberMe = false): Promise<boolean> => {
     setIsLoading(true);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
@@ -367,7 +367,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, rememberMe }),
         });
       } catch {
         res = null;
@@ -422,18 +422,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  const signup = async (name: string, email: string, password: string): Promise<boolean> => {
+  const signup = async (
+    name: string,
+    email: string,
+    password: string,
+    referralCode?: string,
+  ): Promise<boolean> => {
     setIsLoading(true);
     const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
     if (apiUrl) {
       let res: Response | null = null;
       try {
+        const cleanedRef = referralCode?.trim();
         res = await fetch(`${apiUrl}/auth/signup`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ name, email, password }),
+          body: JSON.stringify({
+            name,
+            email,
+            password,
+            ...(cleanedRef ? { referralCode: cleanedRef } : {}),
+          }),
         });
       } catch {
         res = null;

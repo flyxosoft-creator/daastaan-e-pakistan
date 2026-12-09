@@ -3,18 +3,25 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Lock, Mail, User, ShieldCheck, Check, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Lock, Mail, User, ShieldCheck, Check, Eye, EyeOff, Gift } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 
 function SignupContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams?.get('callbackUrl') || '/dashboard';
+  const rawCallback =
+    searchParams?.get('callbackUrl') || searchParams?.get('redirect') || '/dashboard';
+  const callbackUrl =
+    rawCallback.startsWith('/') && !rawCallback.startsWith('//')
+      ? rawCallback
+      : '/dashboard';
+  const initialRef = searchParams?.get('ref') || searchParams?.get('referral') || '';
   const { signup, loginWithGoogle } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [referralCode, setReferralCode] = useState(initialRef);
   const [showPassword, setShowPassword] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -40,7 +47,7 @@ function SignupContent() {
     setLoading(true);
     setError('');
     try {
-      await loginWithGoogle();
+      await loginWithGoogle(callbackUrl);
     } catch {
       setError('Google sign up failed. Please try again.');
       setLoading(false);
@@ -62,7 +69,7 @@ function SignupContent() {
     setError('');
 
     try {
-      await signup(name, email, password);
+      await signup(name, email, password, referralCode);
       router.push(callbackUrl);
     } catch (err: any) {
       setError(err?.message || 'Unable to register. Please try again.');
@@ -233,6 +240,25 @@ function SignupContent() {
               </div>
             </div>
 
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                  Referral Code
+                </label>
+                <span className="text-[10px] text-gray-400">Optional · Travel Credit</span>
+              </div>
+              <div className="mt-1 relative">
+                <input
+                  type="text"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. ZOYA-PK26"
+                  className="w-full pl-9 pr-3 py-2 text-xs uppercase border border-gray-300 rounded-xl focus:outline-none focus:border-[#B99550] focus:ring-1 focus:ring-[#B99550] bg-gray-50/50"
+                />
+                <Gift className="w-4 h-4 text-[#B99550] absolute left-3 top-2.5" />
+              </div>
+            </div>
+
             <div className="pt-2">
               <label className="flex items-start gap-2 cursor-pointer">
                 <input
@@ -263,7 +289,7 @@ function SignupContent() {
           <div className="text-center pt-2 border-t border-gray-100">
             <span className="text-xs text-gray-600">Already have an account? </span>
             <Link
-              href={`/login${callbackUrl !== '/explore' ? `?callbackUrl=${encodeURIComponent(callbackUrl)}` : ''}`}
+              href={`/login${callbackUrl !== '/dashboard' ? `?callbackUrl=${encodeURIComponent(callbackUrl)}` : ''}`}
               className="text-xs font-bold text-[#123C2D] hover:text-[#B99550]"
             >
               Sign In

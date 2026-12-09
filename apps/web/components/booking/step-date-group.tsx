@@ -12,9 +12,18 @@ interface StepDateGroupProps {
   onSelectTimeSlot: (slot: string) => void;
   partySize: number;
   onSelectPartySize: (size: number) => void;
+  minParty?: number;
   maxParty: number;
   durationText?: string;
+  fixedDurationDays?: number | null;
   isMultiDay?: boolean;
+}
+
+function addDaysIso(dateStr: string, offsetDays: number): string {
+  const base = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return dateStr;
+  base.setDate(base.getDate() + offsetDays);
+  return base.toISOString().split('T')[0];
 }
 
 export function StepDateGroup({
@@ -26,8 +35,10 @@ export function StepDateGroup({
   onSelectTimeSlot,
   partySize,
   onSelectPartySize,
+  minParty = 1,
   maxParty,
   durationText,
+  fixedDurationDays = null,
   isMultiDay = false,
 }: StepDateGroupProps) {
   // Generate dates for the next 14 days for quick selection
@@ -56,8 +67,19 @@ export function StepDateGroup({
     return Math.max(1, diff);
   };
 
-  const calculatedDays = calcDays();
+  const calculatedDays = fixedDurationDays || calcDays();
   const isSingleDay = calculatedDays === 1;
+  const minGuests = Math.max(1, minParty);
+  const isFixedDuration = Boolean(fixedDurationDays && fixedDurationDays >= 1);
+
+  const handleStartChange = (newStart: string) => {
+    onSelectStartDate(newStart);
+    if (isFixedDuration && fixedDurationDays) {
+      onSelectEndDate(addDaysIso(newStart, fixedDurationDays - 1));
+    } else if (new Date(endDate) < new Date(newStart)) {
+      onSelectEndDate(newStart);
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -78,7 +100,9 @@ export function StepDateGroup({
             <span>Tour Schedule & Duration</span>
           </label>
           <span className="inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#123C2D]/10 text-[#123C2D]">
-            {isSingleDay ? 'Single Day Tour (1 Day)' : `${calculatedDays} Days Multi-Day Journey`}
+            {isSingleDay
+              ? `Single Day Tour (${durationText || '1 Day'})`
+              : `${calculatedDays} Days Multi-Day Journey`}
           </span>
         </div>
 
@@ -94,13 +118,7 @@ export function StepDateGroup({
               value={startDate}
               min={new Date(Date.now() + 86400000).toISOString().split('T')[0]}
               max={new Date(Date.now() + 180 * 86400000).toISOString().split('T')[0]}
-              onChange={(e) => {
-                const newStart = e.target.value;
-                onSelectStartDate(newStart);
-                if (new Date(endDate) < new Date(newStart)) {
-                  onSelectEndDate(newStart);
-                }
-              }}
+              onChange={(e) => handleStartChange(e.target.value)}
               className="w-full text-xs font-medium border border-gray-300 rounded-lg px-3 py-2 bg-gray-50/50 text-gray-900 focus:outline-none focus:border-[#B99550] focus:bg-white"
             />
           </div>
@@ -108,7 +126,9 @@ export function StepDateGroup({
           {/* End Date Input */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-gray-700">Tour End Date</span>
+              <span className="text-xs font-bold text-gray-700">
+                Tour End Date {isFixedDuration ? '(Auto)' : ''}
+              </span>
               <span className="text-[10px] text-gray-400">Concludes</span>
             </div>
             <input
@@ -116,13 +136,19 @@ export function StepDateGroup({
               value={endDate}
               min={startDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]}
               max={new Date(Date.now() + 200 * 86400000).toISOString().split('T')[0]}
+              readOnly={isFixedDuration}
               onChange={(e) => {
+                if (isFixedDuration) return;
                 const newEnd = e.target.value;
                 if (new Date(newEnd) >= new Date(startDate)) {
                   onSelectEndDate(newEnd);
                 }
               }}
-              className="w-full text-xs font-medium border border-gray-300 rounded-lg px-3 py-2 bg-gray-50/50 text-gray-900 focus:outline-none focus:border-[#B99550] focus:bg-white"
+              className={`w-full text-xs font-medium border rounded-lg px-3 py-2 focus:outline-none ${
+                isFixedDuration
+                  ? 'border-gray-200 bg-gray-100 text-gray-600 cursor-not-allowed'
+                  : 'border-gray-300 bg-gray-50/50 text-gray-900 focus:border-[#B99550] focus:bg-white'
+              }`}
             />
           </div>
         </div>
@@ -139,12 +165,7 @@ export function StepDateGroup({
                 <button
                   key={item.iso}
                   type="button"
-                  onClick={() => {
-                    onSelectStartDate(item.iso);
-                    if (isSingleDay || new Date(endDate) < new Date(item.iso)) {
-                      onSelectEndDate(item.iso);
-                    }
-                  }}
+                  onClick={() => handleStartChange(item.iso)}
                   className={`flex flex-col items-center justify-center min-w-[62px] p-2 rounded-xl border text-center transition-all ${
                     isSelected
                       ? 'bg-[#123C2D] text-[#F7F3E9] border-[#123C2D] shadow-sm scale-105'
@@ -216,15 +237,17 @@ export function StepDateGroup({
               <span>Party Size (Guests)</span>
             </label>
             <p className="text-xs text-gray-500 mt-0.5">
-              Max capacity {maxParty} guests per booking for an intimate, personal experience.
+              {minGuests > 1
+                ? `Requires ${minGuests}–${maxParty} guests per booking.`
+                : `Max capacity ${maxParty} guests per booking for an intimate, personal experience.`}
             </p>
           </div>
 
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => onSelectPartySize(Math.max(1, partySize - 1))}
-              disabled={partySize <= 1}
+              onClick={() => onSelectPartySize(Math.max(minGuests, partySize - 1))}
+              disabled={partySize <= minGuests}
               className="w-9 h-9 rounded-lg border border-gray-300 flex items-center justify-center font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 transition"
             >
               -

@@ -7,13 +7,19 @@ import {
   Param,
   Body,
   Query,
+  Req,
   UseGuards,
   UseInterceptors,
   UploadedFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { ContentService, CreateBlogInput, CreateFaqInput } from './content.service';
+import {
+  ContentService,
+  CreateBlogInput,
+  CreateFaqInput,
+  ContactInquiryInput,
+} from './content.service';
 import { MediaService } from './media.service';
 import { AdminAuthGuard } from '../common/guards/admin-auth.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -111,6 +117,12 @@ export class ContentController {
   @ApiOperation({ summary: 'Delete FAQ entry (Admin)' })
   async deleteFaq(@Param('id') id: string) {
     return this.contentService.deleteFaq(id);
+  }
+
+  @Post('contact')
+  @ApiOperation({ summary: 'Submit a public contact / custom trip inquiry' })
+  async submitContact(@Body() body: ContactInquiryInput, @Req() req: any) {
+    return this.contentService.submitContactInquiry(body, req?.ip);
   }
 
   @Post('media/signature')

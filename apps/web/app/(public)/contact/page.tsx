@@ -21,21 +21,36 @@ export default function ContactPage() {
     email: '',
     phone: '',
     destination: 'Lahore',
-    groupSize: '1-2',
+    groupSize: '2',
     message: '',
   });
 
   const [submitted, setSubmitted] = useState(false);
+  const [referenceId, setReferenceId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    // Simulate sending inquiry
-    setTimeout(() => {
-      setSubmitting(false);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.message || json?.error || 'Could not submit inquiry. Please try again.');
+      }
+      setReferenceId(json?.referenceId || null);
       setSubmitted(true);
-    }, 800);
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Unable to send your inquiry right now. Please try WhatsApp or email directly.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -100,7 +115,7 @@ export default function ContactPage() {
               </a>
 
               <a
-                href="mailto:info@daastaanepakista.com"
+                href="mailto:info@daastaanpakistan.com"
                 className="flex items-start gap-4 p-5 rounded-2xl bg-[#FAF9F5] border border-gray-200/90 hover:border-[#B99550]/50 hover:shadow-md transition-all group"
               >
                 <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#123C2D] to-[#1F5C45] text-[#B99550] flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
@@ -111,7 +126,7 @@ export default function ContactPage() {
                     Official Email
                   </h4>
                   <p className="font-serif font-bold text-base text-gray-900 mt-0.5">
-                    info@daastaanepakista.com
+                    info@daastaanpakistan.com
                   </p>
                   <p className="text-xs text-gray-500 mt-0.5">
                     For bookings, press & guide partnerships
@@ -180,6 +195,11 @@ export default function ContactPage() {
                   <h4 className="font-serif text-xl font-bold text-gray-900">
                     Thank You for Reaching Out!
                   </h4>
+                  {referenceId && (
+                    <div className="inline-block px-3 py-1 rounded-full bg-[#123C2D]/10 text-[#123C2D] font-mono text-xs font-bold">
+                      Reference: {referenceId}
+                    </div>
+                  )}
                   <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto leading-relaxed">
                     We’ve received your inquiry. A Daastaan travel specialist will contact you via email or WhatsApp within 2 hours.
                   </p>
@@ -187,12 +207,14 @@ export default function ContactPage() {
                     type="button"
                     onClick={() => {
                       setSubmitted(false);
+                      setReferenceId(null);
+                      setSubmitError(null);
                       setFormData({
                         name: '',
                         email: '',
                         phone: '',
                         destination: 'Lahore',
-                        groupSize: '1-2',
+                        groupSize: '2',
                         message: '',
                       });
                     }}
@@ -203,6 +225,11 @@ export default function ContactPage() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-4">
+                  {submitError && (
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                      {submitError}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
